@@ -46,6 +46,7 @@ h1{font:400 clamp(34px,7vw,64px)/1 "Bowlby One",Impact,sans-serif;margin:0 0 12p
 #hp{display:flex;align-items:center;gap:10px;padding:8px 14px;border-radius:10px;background:rgba(42,26,16,.72);font-size:15px}
 #hp div{width:clamp(90px,18vw,170px);height:10px;border-radius:5px;background:#150c07;overflow:hidden}
 #hp i{display:block;height:100%;background:var(--fire);transform-origin:left}
+#splat{position:fixed;inset:0;width:100%;height:100%;pointer-events:none;opacity:0;transition:opacity 2.6s ease-in}
 #hurt{position:fixed;inset:0;pointer-events:none;opacity:0;background:radial-gradient(transparent 45%,rgba(150,20,8,.8))}
 #out{position:fixed;inset:0;display:grid;place-content:center;text-align:center;background:rgba(20,10,6,.78);font:400 clamp(28px,6vw,52px)/1.1 "Bowlby One",Impact,sans-serif}
 #pad button.on{background:var(--fire)}
@@ -59,6 +60,7 @@ h1{font:400 clamp(34px,7vw,64px)/1 "Bowlby One",Impact,sans-serif;margin:0 0 12p
 <div id="top" hidden><div id="hp" role="img" aria-label="Health">Health<div><i></i></div></div><button id="craft" hidden aria-expanded="false" aria-controls="menu2">Craft</button><button id="build" aria-expanded="false" aria-controls="menu2">Build</button></div>
 <div id="menu2" role="group" hidden></div>
 <div id="place" hidden><span id="pname" role="status"></span><button id="put">Place</button><button id="cancel">Cancel</button></div>
+<canvas id="splat" width="1280" height="720" aria-hidden="true"></canvas>
 <div id="out" role="alert" hidden>Knocked out</div>
 <div id="pad" hidden>
   <div><button data-k="KeyA" aria-label="Turn left">Left</button><button data-k="KeyD" aria-label="Turn right">Right</button></div>
@@ -603,11 +605,17 @@ if(navigator.xr)navigator.xr.isSessionSupported('immersive-vr').then(ok=>{if(!ok
     catch(e){note.textContent='VR could not start: '+e.message+'. Open this page in the Quest browser itself and allow VR when it asks.'}}}).catch(()=>{});
 /* the other gorillas and the raptors live in creatures.js. Without it the world is simply empty */
 const shove=v=>{P.vel.copy(v);P.log=[];P.was=false;hands.forEach(h=>h.on=false);buzz(0,8);buzz(1,8)};
+/* blood that lands on the picture for a moment when you strike up close */
+const splats=[];{const im=new Image();im.onload=()=>{try{const n=im.width/2;for(let t=0;t<3;t++){const e=document.createElement('canvas');e.width=e.height=n;const x=e.getContext('2d');x.drawImage(im,t%2*n,(t>>1)*n,n,n,0,0,n,n);const d=x.getImageData(0,0,n,n),p=d.data;
+    for(let q=0;q<p.length;q+=4){const b=p[q+2]/255,l=(p[q+1]-128)/128-(p[q]-128)/128;p[q]=clamp(95+l*70,30,220);p[q+1]=clamp(5+l*22,0,90);p[q+2]=clamp(4+l*18,0,80);p[q+3]=235*smoothstep(b,.08,.32)}x.putImageData(d,0,0);splats.push(e)}}catch{}};im.src='textures/blood_splat.webp'}
+function splat(k){if(P.xr||!splats.length)return;const e=$('splat'),x=e.getContext('2d'),W=e.width,H=e.height;if(+getComputedStyle(e).opacity<.15)x.clearRect(0,0,W,H);
+  for(let i=0;i<2+k*5;i++){const a=Math.random()*6.283,q=.72+.4*Math.random(),r=25+Math.random()**2*(45+75*k);x.save();x.translate(W/2+Math.cos(a)*q*W*.55,H/2+Math.sin(a)*q*H*.55);x.rotate(Math.random()*6.283);x.drawImage(splats[(Math.random()*splats.length)|0],-r,-r,r*2,r*2);x.restore()}
+  e.style.transition='none';e.style.opacity=.92;void e.offsetWidth;e.style.transition='';e.style.opacity=0}
 const knockedOut=on=>{for(const k in keys)keys[k]=false;punchT=-1;$('out').hidden=!on;openBuild(false);choose(null);if(!on){spawn(made?.bed);resetHands(headPos(),targets())}};
 window.game={punch,sweep,whatAt,reachable,P,rig,hands,headPos,height,dist,distV,tick,keys,press,start,look,cam,trees,rocks,VOLCANO,LAKES,STONES,PILLARS,GROVE,cones,spawn,resetHands,targets,eye,step,THREE,info:R3.info};
 let gore=await import('./gore.js').then(m=>m.create({THREE,V,scene,height,dist,normalAt,sweep,touch})).catch(e=>(console.warn('Gore could not load: '+(e.stack||e)),null));
 if(!gore)gore=new Proxy({},{get:()=>()=>{}});window.game.gore=gore;
-life=await import('./creatures.js').then(m=>m.create({gore,THREE,V,scene,P,rig,height,dist,normalAt,bend,sweep,headPos,hands,sound:noise1,shove,knockedOut,CRATER,WATER,VOLCANO,LAKES,STONES,PILLARS,GROVE})).catch(e=>(console.warn('Creatures could not load: '+(e.stack||e)),null));
+life=await import('./creatures.js').then(m=>m.create({splat,gore,THREE,V,scene,P,rig,height,dist,normalAt,bend,sweep,headPos,hands,sound:noise1,shove,knockedOut,CRATER,WATER,VOLCANO,LAKES,STONES,PILLARS,GROVE})).catch(e=>(console.warn('Creatures could not load: '+(e.stack||e)),null));
 window.game.life=life;
 harvest=await import('./harvest.js').then(m=>m.create({THREE,V,scene,look,height,dist,normalAt,trees,rocks,cones,leaves,props,grid,solid,unsolid,hands,shadows:()=>R3.shadowMap.needsUpdate=true,sound:noise1,touch,life:()=>life})).catch(e=>(console.warn('Harvesting could not load: '+(e.stack||e)),null));window.game.harvest=harvest;
 made=await import('./build.js').then(m=>m.create({harvest,THREE,V,scene,look,life,height,dist,headPos,headQuat,hand:()=>({p:hands[1].p,q:P.rot[1]}),solid,unsolid,shadows:()=>R3.shadowMap.needsUpdate=true,sound:noise1,puff:(p,n)=>life?.puff(p,n),changed:()=>showBag(),touch,CRATER,WATER,VOLCANO,LAKES})).catch(e=>(console.warn('Building could not load: '+(e.stack||e)),null));

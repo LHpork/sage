@@ -26,24 +26,42 @@ export function create({THREE,V,scene,height,dist,normalAt,sweep,touch}){
   splash.frustumCulled=false;splash.renderOrder=5;scene.add(splash);
 
   /* ---------- drops: stretched along their flight, each leaves a mark where it lands ---------- */
-  const N=touch?110:260,drops=Array.from({length:N},()=>({on:false,p:V(),v:V(),r:.01}));let di=0;
+  const N=touch?150:420,drops=Array.from({length:N},()=>({on:false,p:V(),v:V(),r:.01}));let di=0;
   const red=new THREE.MeshPhongMaterial({color:'#8f0f09',emissive:'#2a0201',specular:'#ffe2c8',shininess:110}),beads=new THREE.InstancedMesh(new THREE.IcosahedronGeometry(1,1),red,N);beads.frustumCulled=false;beads.count=0;scene.add(beads);
   function spray(p,dir,n,speed,spread){for(let i=0;i<n;i++){const d=drops[di=(di+1)%N];d.on=true;d.p.copy(p).add(T.set(rr(-.05,.05),rr(-.05,.05),rr(-.05,.05)));d.r=.006+.02*Math.random()**2.5;d.v.copy(dir).multiplyScalar(speed*rr(.25,1.1)).add(T.set(rr(-1,1),rr(-.5,1.3),rr(-1,1)).multiplyScalar(spread))}}
 
   /* ---------- lumps ---------- */
   const flesh=new THREE.MeshPhongMaterial({vertexColors:true,specular:'#ffd9c0',shininess:70}),plain=new THREE.IcosahedronGeometry(.055,1);plain.setAttribute('color',new THREE.BufferAttribute(new Float32Array(plain.attributes.position.count*3).fill(0).map((_,i)=>i%3?.01:.24),3));
-  const PER=9,kinds=Array.from({length:4},()=>{const m=new THREE.InstancedMesh(plain,flesh,PER);m.count=0;m.frustumCulled=false;m.receiveShadow=true;scene.add(m);return m}),lumps=[];let li=0;
+  const PER=touch?9:18,kinds=Array.from({length:4},()=>{const m=new THREE.InstancedMesh(plain,flesh,PER);m.count=0;m.frustumCulled=false;m.receiveShadow=true;scene.add(m);return m}),lumps=[];let li=0;
   function chunks(p,dir,n,speed){for(let i=0;i<n;i++){const id=li++%(PER*4);let g=lumps[id];if(!g)lumps[id]=g={k:id%4,i:id>>2,p:V(),v:V(),q:new THREE.Quaternion(),w:V()};g.p.copy(p);g.v.copy(dir).multiplyScalar(speed*rr(.3,1)).add(T.set(rr(-1.6,1.6),rr(1,3.2),rr(-1.6,1.6)));g.w.set(rr(-12,12),rr(-12,12),rr(-12,12));g.s=rr(.75,1.25);g.rest=0;g.marks=0;kinds[g.k].count=Math.max(kinds[g.k].count,g.i+1)}}
 
   /* a blow: where, which way, and how hard from 0 to 1 */
   function hit(p,dir,power){const d=V().copy(dir).setY(0);d.lengthSq()>1e-6?d.normalize():d.set(0,0,1);
-    const b=bursts[bi=(bi+1)%NB];b.t=0;b.p.copy(p);b.r=.45+.55*power;b.a=rr(-.6,.6);b.v.copy(d).multiplyScalar(.9);spray(p,d.clone().setY(.35),Math.round((touch?10:18)+power*(touch?22:44)),3.2+2.6*power,.9+power);
+    const b=bursts[bi=(bi+1)%NB];b.t=0;b.p.copy(p);b.r=.45+.55*power;b.a=rr(-.6,.6);b.v.copy(d).multiplyScalar(.9);spray(p,d.clone().setY(.35),Math.round((touch?14:28)+power*(touch?30:70)),3.2+2.6*power,.9+power);
     // the spray behind the wound marks whatever is there
     const s=sweep(p.clone(),d.clone().setY(-.55).multiplyScalar(2.6),.03);if(s)stain(s.p.clone().addScaledVector(s.n,-.03),s.n,.35+.45*power,2,.06,d.clone().applyAxisAngle(UP,-.9))}
   const pool=(p,r)=>stain(V(p.x,height(p.x,p.z),p.z),ground(p.x,p.z,r*.7),r,3,4.5);
   function drip(p,r=.12){const y=height(p.x,p.z);if(p.y-y<3)stain(V(p.x+rr(-.1,.1),y,p.z+rr(-.1,.1)),ground(p.x,p.z),r*rr(.6,1.3),Math.random()<.5?0:1)}
 
-  function update(dt){time.value+=dt;let n=0;
+  /* ---------- torn ends: raw flesh with the bone showing. Drawn afresh every frame by whoever has them ---------- */
+  const NK=touch?40:90,capF=new THREE.InstancedMesh(plain,flesh,NK),capB=new THREE.InstancedMesh(new THREE.CylinderGeometry(1,.9,1,9),new THREE.MeshPhongMaterial({color:'#d9c6a0',specular:'#ffffff',shininess:60}),NK);for(const m of[capF,capB]){m.count=0;m.frustumCulled=false;m.receiveShadow=true;scene.add(m)}let nk=0;
+  function cap(p,dir,r,bone=true){if(nk>=NK)return;Q.setFromUnitVectors(UP,T.copy(dir).normalize());capF.setMatrixAt(nk,M.compose(p,Q,S.set(r*13,r*8,r*13)));const l=bone?r*1.1:.0001;capB.setMatrixAt(nk,M.compose(T.multiplyScalar(r*.75).add(p),Q,S.set(bone?r*.3:.0001,l,bone?r*.3:.0001)));nk++}
+  /* blood pumping out of a torn end, weaker with every beat */
+  const jets=[];function jet(at,secs=7){jets.push({at,t:0,secs});if(jets.length>8)jets.shift()}
+  function runJets(dt){for(const j of [...jets]){j.t+=dt;const a=j.t<j.secs&&j.at();if(!a){jets.splice(jets.indexOf(j),1);continue}const left=1-j.t/j.secs,beat=Math.max(0,Math.sin(j.t*8.5))**2;if(Math.random()<dt*70*beat*(.3+left))spray(a.p,a.d,touch?1:3,1+3*left*beat,.35);if(Math.random()<dt*3)drip(a.p,.16)}}
+  /* ---------- guts: a wet rope that stays tied to the belly and trails behind ---------- */
+  const NG=5,LG=touch?15:24,tube=new THREE.InstancedMesh(new THREE.SphereGeometry(1,10,8),new THREE.MeshPhongMaterial({color:'#8c3a34',specular:'#ffd9c8',shininess:95}),NG*LG),ropes=[];tube.frustumCulled=false;tube.castShadow=tube.receiveShadow=true;tube.count=0;scene.add(tube);tube.setColorAt(0,new THREE.Color());
+  function guts(at,dir){const a=at();if(!a)return;const r={at,t:0,still:0,pts:[]};for(let i=0;i<LG;i++){const p=a.clone().addScaledVector(dir,i*.012).add(T.set(rr(-.03,.03),rr(-.03,.03),rr(-.03,.03)));r.pts.push({p,o:p.clone().addScaledVector(dir,-rr(.02,.05)*(i/LG))})}ropes.push(r);if(ropes.length>NG)ropes.shift()}
+  function runGuts(dt){const h=Math.min(dt,.03);for(const r of [...ropes]){const a=r.at();if(!a){ropes.splice(ropes.indexOf(r),1);continue}if(r.pts[0].p.distanceToSquared(a)>4e-4)r.still=0;if(r.still>1)continue;r.t+=dt;let mv=0;
+      for(const q of r.pts){T.copy(q.p).sub(q.o).multiplyScalar(.97).clampLength(0,.12);q.o.copy(q.p);q.p.add(T);q.p.y-=9.8*h*h}
+      for(let k=0;k<8;k++){r.pts[0].p.copy(a);for(let i=1;i<LG;i++){const A=r.pts[i-1].p,B=r.pts[i].p,v=T.copy(B).sub(A),l=v.length()||1e-4,f=(l-.062)/l*.5;if(i>1)A.addScaledVector(v,f);B.addScaledVector(v,i>1?-f:-2*f)}
+        for(let i=2;i<LG;i++){const A=r.pts[i-2].p,B=r.pts[i].p,v=T.copy(B).sub(A),l=v.length()||1e-4;if(l<.075){const f=(l-.075)/l*.5;A.addScaledVector(v,f);B.addScaledVector(v,-f)}}}
+      for(const q of r.pts){const y=height(q.p.x,q.p.z)+.035;if(q.p.y<y){q.p.y=y;q.o.lerp(q.p,.6)}mv=Math.max(mv,q.p.distanceToSquared(q.o))}r.still=mv<4e-6?r.still+dt:0;if(r.t<3&&Math.random()<dt*5)drip(r.pts[(Math.random()*LG)|0].p,.13)}
+    let n=0;for(const r of ropes)for(let i=0;i<LG;i++){const p=r.pts[i].p,b=r.pts[Math.min(LG-1,i+1)].p,a=r.pts[Math.max(0,i-1)].p;T.copy(b).sub(a);const w=.032+.007*Math.sin(i*1.9);tube.setMatrixAt(n,M.compose(p,Q.setFromUnitVectors(UP,T.normalize()),S.set(w,.05,w)));tube.setColorAt(n++,tint.setRGB(1,.8+.35*Math.sin(i*2.7),.8+.3*Math.sin(i*2.7)))}
+    tube.count=n;tube.visible=n>0;if(n)tube.instanceMatrix.needsUpdate=tube.instanceColor.needsUpdate=true}
+  const tint=new THREE.Color();
+  const begin=()=>{nk=0},end=()=>{for(const m of[capF,capB]){m.count=nk;m.visible=nk>0;if(nk)m.instanceMatrix.needsUpdate=true}};
+  function update(dt){time.value+=dt;runJets(dt);runGuts(dt);let n=0;
     for(const d of drops)if(d.on){d.v.y-=9.8*dt;d.p.addScaledVector(d.v,dt);const h=dist(d.p.x,d.p.y,d.p.z);
       if(h<.015){d.on=false;if(d.r>.0085||Math.random()<.3){const k=d.p.y-height(d.p.x,d.p.z)<.12?ground(d.p.x,d.p.z):normalAt(d.p);stain(d.p.clone().addScaledVector(k,-h),k,d.r*rr(5,10),Math.random()<.5?0:1)}continue}
       if(d.p.y<-80){d.on=false;continue}
@@ -55,5 +73,5 @@ export function create({THREE,V,scene,height,dist,normalAt,sweep,touch}){
       g.rest=g.v.lengthSq()<.06&&h<.01?g.rest+dt:0;const w=g.w.length();if(w>.01)g.q.premultiply(Q2.setFromAxisAngle(T.copy(g.w).divideScalar(w),w*dt));
       kinds[g.k].setMatrixAt(g.i,M.compose(g.p,g.q,S.setScalar(g.s)));moved.add(g.k)}
     for(const k of moved)kinds[k].instanceMatrix.needsUpdate=true}
-  return{hit,spray,chunks,pool,drip,stain,update,shapes(list){list.forEach((g,i)=>kinds[i].geometry=g)},get stains(){return sn}}
+  return{cap,jet,guts,begin,end,get ropes(){return ropes},hit,spray,chunks,pool,drip,stain,update,shapes(list){list.forEach((g,i)=>kinds[i].geometry=g);capF.geometry=list[0]},get stains(){return sn}}
 }

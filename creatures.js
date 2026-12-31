@@ -71,8 +71,8 @@ export function create(c){
     if(hp<=0){hp=0;out=2;for(const o of list)if(fighting(o)){o.peace=15;o.goal=[...o.home];set(o,'calm',25)}c.knockedOut(true)}}
   const chestOf=n=>n.rag?n.rag.b.p.clone():tmp.set(n.p.x,n.p.y+n.K.mid*n.s,n.p.z).clone();
   function strike(n,power,dir,at){const dead=n.mode=='dead',d=dir.clone().setY(0).normalize(),force=clamp(power/75,.2,1),p=at?at.clone():chestOf(n).addScaledVector(d,-.22);
-    n.flash=dead?0:.6;gore.hit(p,d,force);sound('squelch',p,n.tone);bloody=Math.min(1,bloody+.25);wound(n,p,force);
-    if(dead){push(n,p,d,2+power*.05);if(power>45||Math.random()<.35)gore.chunks(p,d,1+(power>45?1:0),2);return true}
+    n.flash=dead?0:.6;gore.hit(p,d,force);sound('squelch',p,n.tone);bloody=Math.min(1,bloody+.3);if(!dead&&power>40&&near2(p))c.splat?.(force*.5);wound(n,p,force);
+    if(dead){push(n,p,d,2+power*.05);gore.chunks(p,d,1+(power>45?2:0),2.4);if(near2(p))c.splat?.(force);if(Math.random()<.4+power/200)tear(n,d,p);else if(!n.gutted&&Math.random()<.5)spill(n,d);return true}
     n.hp-=power;n.show=5;n.kick.copy(d).multiplyScalar(2.5+power*.09);n.angry=20;n.peace=0;sound('smack',n.p,n.tone);
     for(const o of list)if(o.side=='rival'&&n.side=='rival'&&o.mode=='calm'&&o.p.distanceTo(n.p)<18)o.peace=0;
     if(n.hp<=0){die(n,p,d,power);return true}
@@ -100,13 +100,25 @@ export function create(c){
       else for(let i=0;i<40&&!spot;i++){const a=rr(0,6.283),q=rr(45,110),u=x+Math.cos(a)*q,v=z+Math.sin(a)*q,far=Math.hypot(u-me.x,v-me.z),side=Math.abs(wrap(Math.atan2(me.x-u,me.z-v)-P.yaw));if(free(u,v)&&far>75&&far<145&&(side>1.3||far>125))spot=[u,v]}
       if(!spot)continue;n.heir=true;const m=add1(n.kind,n.side,x,z,n.r,...spot,Math.random()<.2?0:1);m.goal=near(x,z,n.r);m.yaw=Math.atan2(m.p.x-m.goal[0],m.p.z-m.goal[1]);m.t=90}
     const dead=list.filter(n=>n.mode=='dead');for(let i=0;i<dead.length-BODIES;i++){const n=dead.find(n=>n.far>50&&(n.heir||n.side=='friend')&&!n.cleared);if(!n)break;n.cleared=true;list.splice(list.indexOf(n),1)}}
-  function die(n,p,d,power){n.hp=0;n.due=clock+rr(75,140);set(n,'dead');n.goal=null;n.down=1;n.rear=0;n.spat=1;sound('thump',n.p,1);sound(n.kind=='ape'?'grunt':'screech',n.p,.62);gore.chunks(p,d,power>45?5:2,3.2);gore.hit(p.clone().add(V(0,.15,0)),d,1);
+  function die(n,p,d,power){n.hp=0;n.due=clock+rr(75,140);set(n,'dead');n.goal=null;n.down=1;n.rear=0;n.spat=1;sound('thump',n.p,1);sound(n.kind=='ape'?'grunt':'screech',n.p,.62);gore.chunks(p,d,power>300?16:power>45?8:4,3.6);if(near2(p))c.splat?.(1);gore.hit(p.clone().add(V(0,.15,0)),d,1);
     const J=n.J;if(!J){n.gone=true;return}const L=LINKS[n.kind],P=n.rag={};for(const k in L.r)P[k]={p:J[k].clone(),o:V(),v:V(-Math.sin(n.yaw)*n.v,0,-Math.cos(n.yaw)*n.v),r:L.r[k]*n.s};
     const len=(a,b)=>P[a].p.distanceTo(P[b].p);n.links=[];for(let i=0;i<L.body.length;i++)for(let j=0;j<i;j++)n.links.push([P[L.body[i]],P[L.body[j]],len(L.body[i],L.body[j]),0]);
     for(const[a,b]of L.bones)n.links.push([P[a],P[b],len(a,b),0]);for(const[a,b,l]of L.apart)n.links.push([P[a],P[b],l*n.s,1]);for(const[a,b,l]of L.reach)n.links.push([P[a],P[b],l*n.s,2]);
-    n.still=0;n.age=0;n.pooled=false;push(n,p,d,3.2+power*.045)}
+    n.still=0;n.age=0;n.pooled=false;push(n,p,d,3.2+Math.min(power,110)*.045);
+    if(power>300){for(let i=0;i<3;i++)tear(n,d);spill(n,d)}else{if(Math.random()<.4+(power-34)/70)tear(n,d,p);if(Math.random()<.35)spill(n,d)}}
   function push(n,p,d,speed){if(!n.rag)return;n.still=0;n.age=Math.min(n.age,4);for(const k in n.rag){const o=n.rag[k],f=Math.exp(-o.p.distanceToSquared(p)*3.2);o.v.addScaledVector(d,speed*(.25+.9*f));o.v.y+=speed*(.16+.4*f)}}
-  const g1=V(),g2=V();
+  const g1=V(),g2=V(),near2=p=>!P.xr&&p.distanceTo(me)<2.3;
+  /* ---------- tearing: a limb, head or tail comes away and falls on its own, with raw ends that pump blood ---------- */
+  const PART={ape:{e0:['w0'],e1:['w1'],k0:['f0'],k1:['f1'],hd:['hd']},raptor:{k0:['a0','f0'],k1:['a1','f1'],hd:['hd'],t:['t']}};
+  function tear(n,d,near=null){const R=n.rag;if(!R)return false;n.cut??={};const all=PART[n.kind],left=Object.keys(all).filter(k=>!n.cut[k]);if(!left.length)return false;
+    left.sort((a,b)=>near?R[a].p.distanceToSquared(near)-R[b].p.distanceToSquared(near):Math.random()-.5);const k=left[near&&Math.random()<.5?0:(Math.random()*left.length)|0],s=n.s,own=all[k].map(o=>R[o]),joint=/^[ek]/.test(k)?R[k]:null;
+    const base=joint?joint.p.clone():k=='hd'?(n.kind=='ape'?R.hd.p.clone().lerp(mid(R.s0.p,R.s1.p),.5):R.n.p.clone()):R.t.p.clone().sub(R.b.p).setLength(.3*s).add(R.b.p);
+    const x={p:base.clone().lerp(own[0].p,.12),o:V(),v:own[0].v.clone(),r:joint?joint.r*.8:.06*s},key='x'+k;R[key]=x;
+    n.links=n.links.filter(([a,b])=>own.includes(a)==own.includes(b));n.links.push([x,own[0],x.p.distanceTo(own[0].p),0]);
+    const kick=d.clone().multiplyScalar(rr(1.5,3.5)).add(V(rr(-1.5,1.5),rr(2.2,4.2),rr(-1.5,1.5)));for(const o of[x,...own])o.v.add(kick);own[0].v.add(V(rr(-2,2),rr(-1,2),rr(-2,2)));
+    n.cut[k]=1;n.still=0;n.age=Math.min(n.age,4);n.links.age=0;gore.hit(base,kick.clone().setY(0),.9);gore.chunks(base,d,3,2.6);sound('squelch',base,.7);sound('smack',base,.6);
+    const alive=()=>!n.cleared&&n.rag,from=joint?R[k=='e0'?'s0':k=='e1'?'s1':k=='k0'?'h0':'h1']:null;gore.jet(()=>alive()&&{p:joint?joint.p:k=='hd'?(n.neck||base):(n.tailAt||base),d:(joint?joint.p.clone().sub(from.p):k=='hd'?(n.neck||base).clone().sub(R.b.p):base.clone().sub(R.b.p)).normalize().setY(.55).normalize()},k=='hd'?9:6);return true}
+  function spill(n,d){if(!n.rag||n.gutted)return;n.gutted=true;gore.guts(()=>!n.cleared&&n.rag&&(n.belly||n.rag.b.p),d.clone().setY(.2).normalize());gore.chunks(n.rag.b.p,d,3,1.6)}
   function ragdoll(n,dt){const P=n.rag;if(!P)return;const near=n.far<4;
     if(near){g1.copy(me);g1.y-=.55;for(const k in P){const o=P[k],q=g2.copy(o.p).sub(g1),l=q.length();if(l<.36+o.r&&l>.01){if(n.still>.6)n.still=0;n.age=Math.min(n.age,8);o.p.addScaledVector(q.divideScalar(l),(.36+o.r-l)*.35)}}}
     if(n.still>.6||n.age>14)return;n.age+=dt;const steps=Math.max(1,Math.ceil(dt/.011)),h=dt/steps;let fast=0;
@@ -116,8 +128,8 @@ export function create(c){
       for(const k in P){const o=P[k],gap=dist(o.p.x,o.p.y,o.p.z)-o.r;if(gap<0){const m=normalAt(o.p);o.p.addScaledVector(m,Math.min(-gap,.12));g1.copy(o.p).sub(o.o);g1.addScaledVector(m,-g1.dot(m));o.p.addScaledVector(g1,-.45)}   // rub along the ground
         o.v.copy(o.p).sub(o.o).divideScalar(h);if(s==steps-1)fast=Math.max(fast,o.v.lengthSq())}}
     n.still=fast<.09?n.still+dt:0;const b=P.b.p;n.p.set(b.x,height(b.x,b.z),b.z);
-    if(!n.pooled&&n.age>.8&&P.b.v.lengthSq()<.5){n.pooled=true;gore.pool(b,n.kind=='ape'?.95:1.05);gore.pool(P.hd.p,.5)}
-    if(!n.pooled&&Math.random()<dt*14)gore.drip(b,.16)}
+    if(!n.pooled&&n.age>.8&&P.b.v.lengthSq()<.5){n.pooled=true;gore.pool(b,n.kind=='ape'?1.35:1.4);gore.pool(P.hd.p,.5)}
+    if(!n.pooled&&Math.random()<dt*22)gore.drip(b,.16)}
 
   /* best target in front of the player, for the keyboard and touch punch */
   function aim(yaw,range=2.9,dead=false){let best=null,score=9;for(const n of list){if((n.mode=='dead')!=dead)continue;const m=chestOf(n).sub(me),far=Math.hypot(m.x,m.z),a=Math.abs(wrap(Math.atan2(-m.x,-m.z)-yaw));if(far<range&&Math.abs(m.y)<1.9&&(a<1||far<1)&&far+a<score){score=far+a;best=n}}return best}
@@ -184,12 +196,12 @@ export function create(c){
   const mid=(a,b)=>a.clone().add(b).multiplyScalar(.5);
   function drawDead(n,i){const s=scaleN=n.s,R=n.rag,P=k=>R[k].p,ape=n.kind=='ape',H=mid(P('h0'),P('h1'));
     if(ape){n.side=='friend'?tint.setScalar(.95*n.tone):tint.setRGB(2.1*n.tone,1.02,.62);const Sh=mid(P('s0'),P('s1')),q=frame(P('s1').clone().sub(P('s0')).add(P('h1')).sub(P('h0')),Sh.clone().sub(H),[0,.43,-.28]),e=mid(Sh,H).sub(V(0,-.455*s,.22*s).applyQuaternion(q)),at=(x,y,z)=>V(x*s,y*s,z*s).applyQuaternion(q).add(e);n.E=e;n.Q=q;put('body',i,e,q);
-      const hq=turnTo(q,[0,.19,-.05],P('hd').clone().sub(at(0,-.16,.1))),hp=P('hd').clone().sub(V(0,.03*s,.05*s).applyQuaternion(hq));put('head',i,hp,hq);
-      for(const a of[0,1]){const sh=P('s'+a),el=P('e'+a),h=P('w'+a),top=P('h'+a),kn=P('k'+a),f=P('f'+a);put('joint',i*4+a*2,sh,q,V(.105,.105,.105));put('joint',i*4+a*2+1,el,q,V(.066,.066,.066));bone('upper_arm',i*2+a,sh,el,.17);bone('forearm',i*2+a,el,h,.145);put(a?'handR':'handL',i,h,turnTo(q,[0,-1,0],h.clone().sub(el)));bone('thigh',i*2+a,top,kn,.17);bone('shin',i*2+a,kn,f,.115);put(a?'footR':'footL',i,f,turnTo(q,[0,-1,0],f.clone().sub(kn)))}
+      const X=k=>R['x'+k]?.p,cut=(k,b,to,r)=>{if(!X(k))return;gore.cap(b,b.clone().sub(to),r*s);gore.cap(X(k),X(k).clone().sub(own[k]),r*s)},own={e0:P('w0'),e1:P('w1'),k0:P('f0'),k1:P('f1'),hd:P('hd')},hq=turnTo(q,[0,.19,-.05],P('hd').clone().sub(X('hd')||at(0,-.16,.1))),hp=P('hd').clone().sub(V(0,.03*s,.05*s).applyQuaternion(hq));put('head',i,hp,hq);n.belly=at(rr(-.002,.002),-.52,-.08);n.neck=at(0,-.02,-.03);if(X('hd'))cut('hd',n.neck,at(0,-.4,.1),.1);
+      for(const a of[0,1]){const sh=P('s'+a),el=P('e'+a),h=P('w'+a),top=P('h'+a),kn=P('k'+a),f=P('f'+a);put('joint',i*4+a*2,sh,q,V(.105,.105,.105));put('joint',i*4+a*2+1,el,q,V(.066,.066,.066));bone('upper_arm',i*2+a,sh,el,.17);const e2=X('e'+a)||el,k2=X('k'+a)||kn;cut('e'+a,el,sh,.055);cut('k'+a,kn,top,.062);bone('forearm',i*2+a,e2,h,.145);put(a?'handR':'handL',i,h,turnTo(q,[0,-1,0],h.clone().sub(e2)));bone('thigh',i*2+a,top,kn,.17);bone('shin',i*2+a,k2,f,.115);put(a?'footR':'footL',i,f,turnTo(q,[0,-1,0],f.clone().sub(k2)))}
       scaleN=.001;put('eyes',i,hp,hq);return}   // closed eyes
     tint.setScalar(.92*n.tone);const q=frame(P('h1').clone().sub(P('h0')),P('c').clone().sub(H),[0,-.02,-.48]),e=H.sub(V(0,-.03*s,-.02*s).applyQuaternion(q)),at=(x,y,z)=>V(x*s,y*s,z*s).applyQuaternion(q).add(e);n.E=e;n.Q=q;put('r_body',i,e,q);
-    const tl=at(0,.04,.27);put('r_tail',i,tl,turnTo(q,[0,.05,1],P('t').clone().sub(tl)));const neck=at(0,.5,-.88),hq=turnTo(q,[0,.04,-.22],P('hd').clone().sub(neck));put('r_head',i,neck,hq);put('r_eyes',i,neck,hq);put('r_jaw',i,V(0,-.01*s,-.05*s).applyQuaternion(hq).add(neck),hq.clone().multiply(turnQ(0,-.32)));
-    for(const a of[0,1]){const f=P('f'+a),an=P('a'+a);bone('r_thigh',i*2+a,P('h'+a),P('k'+a),.27);bone('r_shin',i*2+a,P('k'+a),an,.14);bone('r_meta',i*2+a,an,f,.075);put(a?'r_footR':'r_footL',i,f,turnTo(q,[0,-1,.35],f.clone().sub(an)))}}
+    const X=k=>R['x'+k]?.p,cut=(k,b,to,own,r)=>{if(!X(k))return;gore.cap(b,b.clone().sub(to),r*s);gore.cap(X(k),X(k).clone().sub(own),r*s)};n.belly=at(0,-.14,-.15);n.neck=at(0,.5,-.88);n.tailAt=at(0,.04,.3);cut('hd',n.neck,at(0,.3,-.8),P('hd'),.06);cut('t',n.tailAt,at(0,0,0),P('t'),.1);const tl=X('t')||at(0,.04,.27);put('r_tail',i,tl,turnTo(q,[0,.05,1],P('t').clone().sub(tl)));const neck=X('hd')||n.neck,hq=turnTo(q,[0,.04,-.22],P('hd').clone().sub(neck));put('r_head',i,neck,hq);put('r_eyes',i,neck,hq);put('r_jaw',i,V(0,-.01*s,-.05*s).applyQuaternion(hq).add(neck),hq.clone().multiply(turnQ(0,-.32)));
+    for(const a of[0,1]){const f=P('f'+a),an=P('a'+a);bone('r_thigh',i*2+a,P('h'+a),P('k'+a),.27);cut('k'+a,P('k'+a),P('h'+a),an,.06);bone('r_shin',i*2+a,X('k'+a)||P('k'+a),an,.14);bone('r_meta',i*2+a,an,f,.075);put(a?'r_footR':'r_footL',i,f,turnTo(q,[0,-1,.35],f.clone().sub(an)))}}
 
   /* soft shadows stretched away from the sun, and strength bars over anyone you have hit */
   const quad=new THREE.PlaneGeometry(2,2).rotateX(-Math.PI/2),shades=new THREE.InstancedMesh(quad,new THREE.ShaderMaterial({transparent:true,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-4,polygonOffsetUnits:-8,vertexShader:'varying vec2 u;void main(){u=uv*2.-1.;gl_Position=projectionMatrix*viewMatrix*instanceMatrix*vec4(position,1.);}',fragmentShader:'varying vec2 u;void main(){gl_FragColor=vec4(.05,.04,.03,.5*smoothstep(1.,.25,length(u)));}'}),SHOW);shades.frustumCulled=false;scene.add(shades);
@@ -215,7 +227,10 @@ export function create(c){
   function update(dt,active){clock+=dt;me.copy(headPos());hurtAt+=dt;flash=Math.max(0,flash-dt*2.2);
     if(out>0){out-=dt;if(out<=0){out=0;hp=100;hurtAt=99;c.knockedOut(false);me.copy(headPos())}}else if(hurtAt>5)hp=Math.min(100,hp+14*dt);
     for(const n of list){n.far=Math.hypot(n.p.x-me.x,n.p.z-me.z);if(n.far<150)think(n,dt,active);if(n.rag)ragdoll(n,dt);else if(n.hp<n.K.hp*.7&&n.far<40&&Math.random()<dt*2.5)gore.drip(n.p,.07)}if((check-=dt)<0){check=1;newcomers()}gore.update(dt);
-    runDust(dt);draw(clock,P.xr?90:140);for(const o of Object.values(parts))if(o.fur){o.fur.instanceMatrix.needsUpdate=o.fur.instanceColor.needsUpdate=true;for(const k of['w0','w1','sp'])o.fur.geometry.attributes[k].needsUpdate=true}
+    runDust(dt);gore.begin();draw(clock,P.xr?90:140);gore.end();
+    // bloody hands leave prints
+    if(bloody>.12)hands.forEach((h,i)=>{if(h.on&&!wasOn[i]&&h.p.y-height(h.p.x,h.p.z)<.2&&Math.random()<bloody*1.3)gore.drip(h.p,.09+.06*bloody);wasOn[i]=h.on});for(const o of Object.values(parts))if(o.fur){o.fur.instanceMatrix.needsUpdate=o.fur.instanceColor.needsUpdate=true;for(const k of['w0','w1','sp'])o.fur.geometry.attributes[k].needsUpdate=true}
     if(bloody>0){bloody=Math.max(0,bloody-dt*.006);if(wet(me.x,me.z)&&me.y-height(me.x,me.z)<2.2)bloody=Math.max(0,bloody-dt*.6)}}
-  const api={list,fires:[],spikes:[],torch:null,harm,heal(v){if(!out)hp=Math.min(100,hp+v)},update,aim,punch,swing,puff,dress,strike,calm(){hp=100;out=0;for(const n of list)if(fighting(n)||n.mode=='warn'){n.peace=8;n.goal=[...n.home];set(n,'calm',25)}},get hp(){return hp},get out(){return out},get flash(){return flash},get bloody(){return bloody}};return api
+  const wasOn=[false,false];
+  const api={tear,spill,list,fires:[],spikes:[],torch:null,harm,heal(v){if(!out)hp=Math.min(100,hp+v)},update,aim,punch,swing,puff,dress,strike,calm(){hp=100;out=0;for(const n of list)if(fighting(n)||n.mode=='warn'){n.peace=8;n.goal=[...n.home];set(n,'calm',25)}},get hp(){return hp},get out(){return out},get flash(){return flash},get bloody(){return bloody}};return api
 }

@@ -25,7 +25,7 @@ export async function upgrade(c){
   ape=look.ape;const tex=new THREE.TextureLoader(), glb=new GLTFLoader();
   // read the models' pictures as plain images, because some hosts block fetching them any other way
   glb.register(p=>{p.textureLoader=new THREE.TextureLoader(p.options.manager);return{name:'plain_images'}});
-  const [skyT,frondT,nature,apeModel,ptera,rap,meat]=await Promise.all([tex.loadAsync('textures/sky.jpg'),tex.loadAsync('textures/fronds.webp'),glb.loadAsync('models/nature.glb'),glb.loadAsync('models/gorilla.glb'),glb.loadAsync('models/pteranodon.glb'),glb.loadAsync('models/raptor.glb'),glb.loadAsync('models/gore.glb')]);
+  const [skyT,frondT,nature,apeModel,ptera,rap,meat,handModel]=await Promise.all([tex.loadAsync('textures/sky.jpg'),tex.loadAsync('textures/fronds.webp'),glb.loadAsync('models/nature.glb'),glb.loadAsync('models/gorilla.glb'),glb.loadAsync('models/pteranodon.glb'),glb.loadAsync('models/raptor.glb'),glb.loadAsync('models/gore.glb'),glb.loadAsync('models/hands.glb')]);
   skyT.colorSpace=frondT.colorSpace=THREE.SRGBColorSpace;frondT.anisotropy=4;
   const model=(g,n)=>{const o=g.scene.getObjectByName(n);if(!o)throw new Error('no model '+n);return o};
   const O=new THREE.Object3D(), col=new THREE.Color(), rows=[];
@@ -274,13 +274,13 @@ export async function upgrade(c){
       diffuseColor.rgb*=mix(.45,1.3,vH)*(.85+.3*h3(id+19.))*mix(.5,1.,vF.y);`+(crowd?WC+'if(gs.y>.4&&vH>.12||gs.x>.5&&vH>.75)discard;':''));if(crowd){s.vertexShader=WV+'\n'+s.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\n'+WV2);s.fragmentShader=s.fragmentShader.replace('void main() {','float n3(vec3 p){vec3 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(mix(h3(i),h3(i+vec3(1,0,0)),f.x),mix(h3(i+vec3(0,1,0)),h3(i+vec3(1,1,0)),f.x),f.y),mix(mix(h3(i+vec3(0,0,1)),h3(i+vec3(1,0,1)),f.x),mix(h3(i+vec3(0,1,1)),h3(i+vec3(1,1,1)),f.x),f.y),f.z);}'+WF+'\nvoid main() {')}
     swap(s,'fragmentShader','#include <opaque_fragment>','outgoingLight+=vec3(.10,.10,.105)*vH*pow(1.-abs(dot(normalize(normal),normalize(vViewPosition))),2.5)*(.4+.6*vF.y);\n#include <opaque_fragment>')});
   const furM=makeFur('fur',count,drag,false);
-  const shape={};for(const n of['body','head','upper_arm','forearm','thigh','shin','joint','hand','foot']){const g=model(apeModel,n).geometry;g.setAttribute('fur',g.attributes.uv);shape[n]=g}
+  const shape={};for(const n of['body','head','upper_arm','forearm','thigh','shin','joint','hand','palm','foot']){const g=model(n=='hand'||n=='palm'?handModel:apeModel,n).geometry;g.setAttribute('fur',g.attributes.uv);shape[n]=g}
   if(c.life){for(const n of['r_body','r_tail','r_head','r_jaw','r_thigh','r_shin','r_meta','r_foot']){const g=model(rap,n).geometry;g.setAttribute('fur',g.attributes.uv);shape[n]=g}
     c.gore?.shapes(['flesh_0','flesh_1','flesh_2','bone'].map(k=>model(meat,k).geometry));const layers=c.touch?5:10;c.life.dress({shape,skin:makeSkin('crowd-skin',true),fur:makeFur('crowd-fur',{value:layers},{value:V()},true),near:c.touch?2:5,layers})}
   const I=new THREE.Matrix4();
   function dress(m,name,furry=true){m.geometry=shape[name];m.material=skinM;m.castShadow=false;m.receiveShadow=true;if(furry){const f=new THREE.InstancedMesh(shape[name],furM,LAYERS);for(let i=0;i<LAYERS;i++)f.setMatrixAt(i,I);f.frustumCulled=false;f.receiveShadow=true;m.add(f);layers.push(f)}return m}
-  c.limbs.forEach((L,i)=>{dress(L.ball,'joint');L.ball.scale.setScalar(.105);dress(L.elbow,'joint');L.elbow.scale.setScalar(.066);dress(L.up,'upper_arm');dress(L.low,'forearm');dress(L.thigh,'thigh');dress(L.shin,'shin');dress(L.hand,'hand',false);dress(L.foot,'foot',false);L.hand.scale.set(i?1:-1,1,1);L.foot.scale.set(i?1:-1,1,1)});
-  c.limbs.forEach(L=>L.hand.material=handM);c.oldBody.forEach(m=>m.visible=false);const trunk=dress(new THREE.Mesh(),'body');scene.add(trunk);
+  c.limbs.forEach((L,i)=>{dress(L.ball,'joint');L.ball.scale.setScalar(.105);dress(L.elbow,'joint');L.elbow.scale.setScalar(.066);dress(L.up,'upper_arm');dress(L.low,'forearm');dress(L.thigh,'thigh');dress(L.shin,'shin');dress(L.hand,'hand',false);dress(L.palm,'palm',false);L.palm.scale.set(i?1:-1,1,1);dress(L.foot,'foot',false);L.hand.scale.set(i?1:-1,1,1);L.foot.scale.set(i?1:-1,1,1)});
+  c.limbs.forEach(L=>L.hand.material=L.palm.material=handM);c.oldBody.forEach(m=>m.visible=false);const trunk=dress(new THREE.Mesh(),'body');scene.add(trunk);
   c.headG.clear();c.headG.add(dress(new THREE.Mesh(),'head'));
   const ball=new THREE.SphereGeometry(1,20,14),lids=[];for(const s of[-1,1]){const e=new THREE.Group();const put=(m,r,x,y,z)=>{const o=new THREE.Mesh(ball,m);o.scale.setScalar(r);o.position.set(x,y,z);e.add(o)};
     put(new THREE.MeshPhongMaterial({color:'#6e3c1b',specular:'#ffffff',shininess:120}),.0118,0,0,0);put(new THREE.MeshPhongMaterial({color:'#080504',specular:'#ffffff',shininess:160}),.0074,0,0,-.0058);e.position.set(s*.041,.007,-.087);c.headG.add(e);lids.push(e)}

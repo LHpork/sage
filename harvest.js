@@ -8,7 +8,7 @@ export function create(c){
   /* blows needed with bare fists, and what it pays */
   const tough=s=>Math.round(isTree(s)?20+s.h*1.2:isRock(s)?clamp(24+mean(s)*10,28,120):s.kind=='log'?26:14+s.size*2);
   const pays=s=>isTree(s)?(s.h<12?2:s.h<20?3:6):isRock(s)?(mean(s)<1.2?1:mean(s)<2.2?2:mean(s)<4?4:8):s.kind=='log'?2:s.size>3.2?2:1;
-  const left=new Map(),gone=new Set();
+  const left=new Map(),gone=new Set(),lent=new Set();   // lent: broken by other players, so not kept in your own save
 
   /* ---------- taking something out of the world ---------- */
   const partsOf=s=>isTree(s)?[...cones.filter(k=>k.tree==s),...leaves.filter(l=>l[2]==s)]:isRock(s)?[s]:[s,s.cone];
@@ -42,7 +42,7 @@ export function create(c){
     f.g.quaternion.setFromAxisAngle(f.axis,f.a);if((f.sh=(f.sh||0)+dt)>.09){f.sh=0;shadows()}}
   function land(f){if(!f.tree){sound('chest',f.g.position,.7);return}const life=c.life();sound('crash',along(f,.6));for(let k=.15;k<1;k+=.14){const p=along(f,k);life?.puff(p,6);chip(p,'wood',3)}
     // anything standing under it is crushed
-    if(life)for(const n of [...life.list])if(n.mode!='dead')for(let k=.08;k<=1;k+=.04){const p=along(f,k);if(Math.hypot(p.x-n.p.x,p.z-n.p.z)<1&&Math.abs(p.y-n.p.y)<2.2){life.strike(n,400,f.d,n.p.clone().setY(n.p.y+.8));break}}}
+    if(life&&!life.net?.guest)for(const n of [...life.list])if(n.mode!='dead')for(let k=.08;k<=1;k+=.04){const p=along(f,k);if(Math.hypot(p.x-n.p.x,p.z-n.p.z)<1&&Math.abs(p.y-n.p.y)<2.2){life.strike(n,400,f.d,n.p.clone().setY(n.p.y+.8));break}}}
 
   /* ---------- rubble and chips ---------- */
   const lump=new THREE.IcosahedronGeometry(1,2);{const p=lump.attributes.position;for(let i=0;i<p.count;i++){const x=p.getX(i),y=p.getY(i),z=p.getZ(i),k=.86+.16*Math.sin(x*4+y*3)+.13*Math.sin(z*5-x*2.6)-.1*Math.sin(y*6+z*3);p.setXYZ(i,x*k,y*k,z*k)}lump.computeVertexNormals();lump.setAttribute('color',new THREE.BufferAttribute(new Float32Array(p.count*3).fill(.8),3))}
@@ -64,17 +64,20 @@ export function create(c){
   function notch(s,p,k){let g=gashes.get(s);const t=trunkOf(s);if(!t)return;if(!g){g=new THREE.Mesh(gashG,gashM);const h=clamp((p.y-t.a.y)/Math.sqrt(t.l2),0,1),mid=t.a.clone().addScaledVector(t.ab,h),r=t.r0+(t.r0*.45-t.r0)*h,d=p.clone().sub(mid).setY(0).normalize();if(!d.lengthSq())return;g.position.copy(mid).addScaledVector(d,r*.89);g.quaternion.setFromUnitVectors(V(0,0,1),d);g.userData.r=r;g.receiveShadow=true;scene.add(g);gashes.set(s,g);if(gashes.size>10){const[k0,g0]=gashes.entries().next().value;scene.remove(g0);gashes.delete(k0)}}
     const r=g.userData.r;g.scale.set(r*(.16+.3*k),r*(.1+.35*k),r*.17)}
 
+  function smash(s,dir){const g=gashes.get(s);if(g){scene.remove(g);gashes.delete(s)}
+      if(isRock(s))burst(s,dir);else if(s.kind!='log')topple(s,dir);else{for(let k=0;k<1;k+=.12)chip(s.a.clone().lerp(s.b,k),'wood',5);sound('crash',V(s.x,height(s.x,s.z),s.z))}
+      hide(s);clear([s]);if(isTree(s))stump(s);for(const h of hands)if(h.on&&dist(h.p.x,h.p.y,h.p.z)>.3)h.on=false;shadows()}
   /* one blow. Gives back how much came out if it broke, otherwise null */
-  const api={part:0,get gone(){return gone},tough,pays,id:s=>idOf.get(s),falls,bits,
+  const api={net:null,part:0,get gone(){return gone},tough,pays,id:s=>idOf.get(s),falls,bits,
     hit(s,what,power,p,dir){api.part=0;if(!s||s.fixed||gone.has(s))return null;const all=tough(s),l=(left.get(s)??all)-power;chip(p,what,isTree(s)?5:6);
       if(l>0){left.set(s,l);api.part=1-l/all;if(isTree(s))notch(s,p,api.part);return null}
-      left.delete(s);api.part=1;gone.add(s);keep();const g=gashes.get(s);if(g){scene.remove(g);gashes.delete(s)}
-      if(isRock(s))burst(s,dir);else if(s.kind!='log')topple(s,dir);else{for(let k=0;k<1;k+=.12)chip(s.a.clone().lerp(s.b,k),'wood',5);sound('crash',V(s.x,height(s.x,s.z),s.z))}
-      hide(s);clear([s]);if(isTree(s))stump(s);for(const h of hands)if(h.on&&dist(h.p.x,h.p.y,h.p.z)>.3)h.on=false;shadows();return pays(s)},
+      left.delete(s);api.part=1;gone.add(s);keep();smash(s,dir);api.net?.broke(idOf.get(s),dir);return pays(s)},
+    /* another player broke it, or had broken it before you met */
+    theirs(id,dir){const s=byId.get(id);if(!s||s.fixed||gone.has(s))return;gone.add(s);lent.add(s);left.delete(s);if(dir)smash(s,dir);else{hide(s);clear([s]);if(isTree(s))stump(s);shadows()}},ids:()=>[...gone].map(s=>idOf.get(s)),
     update(dt){for(const f of [...falls])fall(f,dt);runBits(dt)},
     /* the detailed scenery arrives later, so take the missing things out of that too */
     sync(){for(const s of gone)hide(s)}};
-  const keep=()=>{try{localStorage.setItem(SAVE,JSON.stringify([...gone].map(s=>idOf.get(s))))}catch{}};
+  const keep=()=>{try{localStorage.setItem(SAVE,JSON.stringify([...gone].filter(s=>!lent.has(s)).map(s=>idOf.get(s))))}catch{}};
   try{const l=JSON.parse(localStorage.getItem(SAVE)||'[]');if(Array.isArray(l))for(const k of l){const s=byId.get(k);if(s&&!s.fixed)gone.add(s)}}catch{}
   if(gone.size){clear([...gone]);api.sync();for(const s of gone)if(isTree(s))stump(s)}
   return api}

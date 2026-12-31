@@ -12,14 +12,15 @@ export function create(c){
   const wet=(x,z)=>{const h=height(x,z);return Math.hypot(x,z)>425||Math.hypot(x-VOLCANO.x,z-VOLCANO.z)<34||Math.hypot(x-CRATER.x,z-CRATER.z)<20&&h<WATER+.15||LAKES.some(l=>h<l.y+.05&&Math.hypot(x-l.x,z-l.z)<l.r*1.4)};
   const free=(x,z)=>!wet(x,z)&&dist(x,height(x,z)+.75,z)>.55&&Math.hypot(height(x+1,z)-height(x-1,z),height(x,z+1)-height(x,z-1))<1.6;
   const near=(x,z,r)=>{for(let i=0;i<60;i++){const a=rr(0,6.283),q=Math.sqrt(Math.random())*r*(1+i/30),u=x+Math.cos(a)*q,v=z+Math.sin(a)*q;if(free(u,v))return[u,v]}return[x,z]};
-  function add1(kind,side,x,z,r,u,v,i){const K=KIND[kind],n={kind,K,side,home:[x,z],r,p:V(u,height(u,v),v),yaw:rr(0,6.28),v:0,ph:Math.random(),hp:K.hp,s:kind=='ape'?(i?rr(.84,1):1.08):rr(.9,1.08),mode:'calm',t:rr(0,4),goal:null,cool:0,angry:0,peace:0,flash:0,show:0,down:0,rear:0,look:0,tw:0,jaw:0,hit:0,arm:0,kick:V(),tone:rr(.85,1.15)};list.push(n);return n}
+  let uid=0;function add1(kind,side,x,z,r,u,v,i){const K=KIND[kind],n={id:++uid,tg:0,kind,K,side,home:[x,z],r,p:V(u,height(u,v),v),yaw:rr(0,6.28),v:0,ph:Math.random(),hp:K.hp,s:kind=='ape'?(i?rr(.84,1):1.08):rr(.9,1.08),mode:'calm',t:rr(0,4),goal:null,cool:0,angry:0,peace:0,flash:0,show:0,down:0,rear:0,look:0,tw:0,jaw:0,hit:0,arm:0,kick:V(),tone:rr(.85,1.15)};list.push(n);return n}
   function group(kind,side,n,x,z,r=9){for(let i=0;i<n;i++)add1(kind,side,x,z,r,...near(x,z,r),i)}
   group('ape','friend',6,-9,-15,8);group('ape','friend',5,140,-95,10);
   group('ape','rival',3,48,52,7);group('ape','rival',5,GROVE.x+20,GROVE.z+15,16);group('ape','rival',4,STONES.x,STONES.z,13);group('ape','rival',4,PILLARS.x+10,PILLARS.z-20,16);
   group('raptor','hunter',3,LAKES[0].x-40,LAKES[0].z+75,10);group('raptor','hunter',3,LAKES[1].x-50,LAKES[1].z-35,10);group('raptor','hunter',3,15,165,10);group('raptor','hunter',3,-60,-190,12);
 
   /* ---------- thinking and moving ---------- */
-  let hp=100,hurtAt=99,out=0,flash=0;const me=V(),d=V(),tmp=V();
+  let hp=100,hurtAt=99,out=0,flash=0;const self=V(),players=[];   // self: this player. me: whoever the animal being thought about is after
+  const world={id:0,p:self,out:false,torch:false,active:false};let whom=world;const me=V(),d=V(),tmp=V();
   const fighting=n=>n.mode=='chase'||n.mode=='wind'||n.mode=='rest';
   function set(n,mode,t=0){n.mode=mode;n.t=t;if(mode!='chase'&&mode!='calm')n.goal=null}
   /* is something solid between this animal and the player? */
@@ -27,8 +28,8 @@ export function create(c){
   function think(n,dt,active){
     if(n.mode=='dead'){n.show=0;n.flash=0;return}
     const K=n.K,dx=me.x-n.p.x,dz=me.z-n.p.z,far=Math.hypot(dx,dz),rise=me.y-1-n.p.y,toMe=Math.atan2(-dx,-dz),strayed=Math.hypot(n.p.x-n.home[0],n.p.z-n.home[1]);
-    n.t-=dt;n.cool-=dt;n.peace-=dt;n.angry-=dt;n.flash=Math.max(0,n.flash-dt*5);n.show-=dt;n.far=far;
-    let want=0,yaw=n.yaw;const hostile=active&&!out&&n.peace<=0&&(n.side!='friend'||n.angry>0)&&!(n.kind=='raptor'&&api.fires.some(p=>Math.hypot(p.x-me.x,p.z-me.z)<7))&&!(n.kind=='raptor'&&api.torch&&n.angry<=0);   // raptors fear fire
+    n.t-=dt;n.cool-=dt;n.peace-=dt;n.angry-=dt;n.flash=Math.max(0,n.flash-dt*5);n.show-=dt;n.gap=far;active=whom.active;
+    let want=0,yaw=n.yaw;const hostile=active&&!whom.out&&n.peace<=0&&(n.side!='friend'||n.angry>0)&&!(n.kind=='raptor'&&api.fires.some(p=>Math.hypot(p.x-me.x,p.z-me.z)<7))&&!(n.kind=='raptor'&&whom.torch&&n.angry<=0);   // raptors fear fire
     if(n.mode=='calm'){
       if(hostile&&far<K.see&&Math.abs(rise)<9){set(n,'warn',n.kind=='ape'?1.7:.7);sound(n.kind=='ape'?'roar':'screech',n.p,n.tone)}
       else if(n.goal){const gx=n.goal[0]-n.p.x,gz=n.goal[1]-n.p.z;yaw=Math.atan2(-gx,-gz);want=K.walk;if(Math.hypot(gx,gz)<1||n.t<0){n.goal=null;n.t=rr(2,8)}}
@@ -38,13 +39,13 @@ export function create(c){
     else if(n.mode=='chase'){yaw=toMe;
       if(!hostile||strayed>K.leash||far>K.see*2.4||n.t<0){n.peace=Math.max(n.peace,5);n.angry=0;n.goal=[...n.home];set(n,'calm',25)}
       else{ // only two may close in at once, the rest circle
-        const ahead=list.filter(o=>o!=n&&fighting(o)&&o.far<far).length,ring=ahead<2?K.reach*.72:4.2+ahead*.4;
+        const ahead=list.filter(o=>o!=n&&o.tg==n.tg&&fighting(o)&&o.gap<far).length,ring=ahead<2?K.reach*.72:4.2+ahead*.4;
         if(ahead>=2&&far<ring+1){yaw=toMe+1.25*(n.tone>1?1:-1);want=K.walk*1.6}
         else if(far>ring)want=K.run*clamp((far-ring)/1.5+.25,.25,1);
         if(rise<2.2)n.t=Math.max(n.t,8);
         if(far<K.reach&&Math.abs(rise)<1.7&&n.cool<0&&ahead<2){set(n,'wind',K.wind);n.arm^=1;n.hit=0;if(n.kind=='raptor')sound('hiss',n.p,n.tone)}}
     }else if(n.mode=='wind'){yaw=toMe;if(n.kind=='raptor'&&n.t<.16)want=5;
-      if(n.t<0){set(n,'rest',K.rest);n.hit=1;n.cool=K.rest+rr(0,.6);if(far<K.reach+.35&&Math.abs(rise)<1.7&&hostile&&!walled(n))harm(K.hurt*rr(.8,1.2),n)}}
+      if(n.t<0){set(n,'rest',K.rest);n.hit=1;n.cool=K.rest+rr(0,.6);if(far<K.reach+.35&&Math.abs(rise)<1.7&&hostile&&!walled(n)){const v=K.hurt*rr(.8,1.2);n.tg?api.net?.harm(n.tg,v,n):harm(v,n)}}}
     else if(n.mode=='rest'){yaw=toMe;if(far<1.5)want=-1.2;if(n.t<0)set(n,'chase',12)}
     else if(n.mode=='hurt'){if(n.t<0){set(n,'chase',12);n.cool=.25}}
     // turn, walk, and slide round whatever is in the way
@@ -54,11 +55,12 @@ export function create(c){
     let x=n.p.x+d.x,z=n.p.z+d.z;
     for(const o of list)if(o!=n&&o.mode!='dead'){const a=x-o.p.x,b=z-o.p.z,q=Math.hypot(a,b),w=1.15;if(q<w&&q>.01){x+=a/q*(w-q)*.3;z+=b/q*(w-q)*.3}}
     for(const p of api.fires){const a=x-p.x,b=z-p.z,q=Math.hypot(a,b);if(q<1.2&&q>.01){x+=a/q*(1.2-q);z+=b/q*(1.2-q)}}
-    n.spike=(n.spike||0)-dt;if(fighting(n)&&n.spike<0)for(const b of api.spikes){const a=n.p.x-b.x,e=n.p.z-b.z,cs=Math.cos(b.yaw),sn=Math.sin(b.yaw),u=a*cs-e*sn,w=a*sn+e*cs;if(Math.abs(u)<1.2&&Math.abs(w)<1.05){n.spike=1.6;strike(n,22,V(sn*Math.sign(w),0,cs*Math.sign(w)));break}}
+    n.spike=(n.spike||0)-dt;if(fighting(n)&&n.spike<0)for(const b of api.spikes){const a=n.p.x-b.x,e=n.p.z-b.z,cs=Math.cos(b.yaw),sn=Math.sin(b.yaw),u=a*cs-e*sn,w=a*sn+e*cs;if(Math.abs(u)<1.2&&Math.abs(w)<1.05){n.spike=1.6;strike(n,22,V(sn*Math.sign(w),0,cs*Math.sign(w)),null,-1);break}}
     if(far<.85&&Math.abs(rise)<1.4&&far>.01){x-=dx/far*(.85-far);z-=dz/far*(.85-far)}
     tmp.set(x,height(x,z)+K.mid,z);const gap=dist(tmp.x,tmp.y,tmp.z)-K.r;if(gap<0){const s=normalAt(tmp);if(s.y<.75){const h=Math.hypot(s.x,s.z)||1;x-=s.x/h*gap;z-=s.z/h*gap;const side=n.tone>1?1:-1;x+=-s.z/h*side*Math.abs(n.v)*dt*.5;z+=s.x/h*side*Math.abs(n.v)*dt*.5}}
     if(!wet(x,z)||wet(n.p.x,n.p.z)){n.p.x=x;n.p.z=z}else{n.v=0;if(n.mode=='calm')n.goal=null}
-    n.p.y+=(height(n.p.x,n.p.z)-n.p.y)*ease(18,dt);
+    settle(n,dt,far,toMe)}
+  function settle(n,dt,far,toMe){n.p.y+=(height(n.p.x,n.p.z)-n.p.y)*ease(18,dt);
     n.ph=(n.ph+dt*(n.kind=='ape'?.35+Math.abs(n.v)*.32:Math.abs(n.v)*.36))%1;
     n.rear+=((n.kind=='ape'&&n.mode=='warn'?1:0)-n.rear)*ease(6,dt);
     n.look+=((far<20?clamp(wrap(toMe-n.yaw),-1.1,1.1):0)-n.look)*ease(5,dt);
@@ -68,12 +70,14 @@ export function create(c){
 
   /* ---------- fighting ---------- */
   function harm(v,n){if(out)return;hp-=v;hurtAt=0;flash=1;const q=me.clone().sub(n.p).setY(0).normalize();c.shove(q.multiplyScalar(n.kind=='ape'?4.2:2.6).setY(2.2));sound('smack',me,.8);if(n.kind!='fire'){gore.hit(me.clone().setY(me.y-.35).addScaledVector(q.clone().setY(0).normalize(),-.2),q,.3);sound('squelch',me,1.1)}
-    if(hp<=0){hp=0;out=2;for(const o of list)if(fighting(o)){o.peace=15;o.goal=[...o.home];set(o,'calm',25)}c.knockedOut(true)}}
-  const chestOf=n=>n.rag?n.rag.b.p.clone():tmp.set(n.p.x,n.p.y+n.K.mid*n.s,n.p.z).clone();
-  function strike(n,power,dir,at){const dead=n.mode=='dead',d=dir.clone().setY(0).normalize(),force=clamp(power/75,.2,1),p=at?at.clone():chestOf(n).addScaledVector(d,-.22);
-    n.flash=dead?0:.6;gore.hit(p,d,force);sound('squelch',p,n.tone);bloody=Math.min(1,bloody+.3);if(!dead&&power>40&&near2(p))c.splat?.(force*.5);wound(n,p,force);
-    if(dead){push(n,p,d,2+power*.05);gore.chunks(p,d,1+(power>45?2:0),2.4);if(near2(p))c.splat?.(force);if(Math.random()<.4+power/200)tear(n,d,p);else if(!n.gutted&&Math.random()<.5)spill(n,d);return true}
-    n.hp-=power;n.show=5;n.kick.copy(d).multiplyScalar(2.5+power*.09);n.angry=20;n.peace=0;sound('smack',n.p,n.tone);
+    if(hp<=0){hp=0;out=2;for(const o of list)if(!o.tg&&fighting(o)){o.peace=15;o.goal=[...o.home];set(o,'calm',25)}api.net?.fell(q);c.knockedOut(true)}}
+  const chestOf=n=>n.head?n.head.clone().setY(n.head.y-.42):n.rag?n.rag.b.p.clone():tmp.set(n.p.x,n.p.y+n.K.mid*n.s,n.p.z).clone();
+  /* src: 0 is this player, -1 the world itself, anything else another player */
+  function strike(n,power,dir,at,src=0){const mine=src===0,dead=n.mode=='dead',d=dir.clone().setY(0).normalize(),force=clamp(power/75,.2,1),p=at?at.clone():chestOf(n).addScaledVector(d,-.22);
+    n.flash=dead?0:.6;gore.hit(p,d,force);sound('squelch',p,n.tone);if(mine)bloody=Math.min(1,bloody+.3);if(!dead&&power>40&&near2(p))c.splat?.(force*.5);if(n.player){n.show=5;api.net?.pvp(n.player,power,d);return true}wound(n,p,force);const guest=api.net?.guest;if(mine&&guest)api.net.strike(n,power,d,p);
+    if(dead){if(!guest)api.net?.struck(n,power,d,p,src,false);push(n,p,d,2+power*.05);gore.chunks(p,d,1+(power>45?2:0),2.4);if(near2(p))c.splat?.(force);if(Math.random()<.4+power/200)tear(n,d,p);else if(!n.gutted&&Math.random()<.5)spill(n,d);return true}
+    if(guest){n.show=5;return true}
+    n.hp-=power;n.show=5;api.net?.struck(n,power,d,p,src,n.hp<=0);n.kick.copy(d).multiplyScalar(2.5+power*.09);n.angry=20;n.peace=0;sound('smack',n.p,n.tone);
     for(const o of list)if(o.side=='rival'&&n.side=='rival'&&o.mode=='calm'&&o.p.distanceTo(n.p)<18)o.peace=0;
     if(n.hp<=0){die(n,p,d,power);return true}
     if(!(n.kind=='ape'&&(n.mode=='wind'||Math.random()<.45))){set(n,'hurt',.38)}else if(n.mode!='wind'){n.arm^=1;n.hit=0;set(n,'wind',n.K.wind)}   // a tough one swings back through the blow
@@ -95,11 +99,11 @@ export function create(c){
       apart:[['h0','a0',.32],['h1','a1',.32],['k0','f0',.3],['k1','f1',.3],['k0','k1',.2],['f0','f1',.14],['hd','c',.55],['t','c',1.45],['k0','b',.3],['k1','b',.3]],reach:[['hd','c',.98]]}};
   /* a while after a rival or raptor dies, a new one walks in from far off to take its place. Old bodies are cleared once you are well away */
   const BODIES=12;let check=1;
-  function newcomers(){for(const n of [...list]){if(n.mode!='dead'||n.side=='friend'||n.heir||clock<n.due)continue;const[x,z]=n.home;let spot=null;
+  function newcomers(){if(!api.net?.guest)for(const n of [...list]){if(n.mode!='dead'||n.side=='friend'||n.heir||clock<n.due)continue;const[x,z]=n.home;let spot=null;
       if(Math.hypot(x-me.x,z-me.z)>150)spot=near(x,z,n.r);
       else for(let i=0;i<40&&!spot;i++){const a=rr(0,6.283),q=rr(45,110),u=x+Math.cos(a)*q,v=z+Math.sin(a)*q,far=Math.hypot(u-me.x,v-me.z),side=Math.abs(wrap(Math.atan2(me.x-u,me.z-v)-P.yaw));if(free(u,v)&&far>75&&far<145&&(side>1.3||far>125))spot=[u,v]}
-      if(!spot)continue;n.heir=true;const m=add1(n.kind,n.side,x,z,n.r,...spot,Math.random()<.2?0:1);m.goal=near(x,z,n.r);m.yaw=Math.atan2(m.p.x-m.goal[0],m.p.z-m.goal[1]);m.t=90}
-    const dead=list.filter(n=>n.mode=='dead');for(let i=0;i<dead.length-BODIES;i++){const n=dead.find(n=>n.far>50&&(n.heir||n.side=='friend')&&!n.cleared);if(!n)break;n.cleared=true;list.splice(list.indexOf(n),1)}}
+      if(!spot||players.some(q=>Math.hypot(q.p.x-spot[0],q.p.z-spot[1])<50))continue;n.heir=true;const m=add1(n.kind,n.side,x,z,n.r,...spot,Math.random()<.2?0:1);m.goal=near(x,z,n.r);m.yaw=Math.atan2(m.p.x-m.goal[0],m.p.z-m.goal[1]);m.t=90}
+    const dead=list.filter(n=>n.mode=='dead');for(let i=0;i<dead.length-BODIES;i++){const n=dead.find(n=>n.far>50&&(n.heir||n.side=='friend'||api.net?.guest)&&!n.cleared);if(!n)break;n.cleared=true;list.splice(list.indexOf(n),1)}}
   function die(n,p,d,power){n.hp=0;n.due=clock+rr(75,140);set(n,'dead');n.goal=null;n.down=1;n.rear=0;n.spat=1;sound('thump',n.p,1);sound(n.kind=='ape'?'grunt':'screech',n.p,.62);gore.chunks(p,d,power>300?16:power>45?8:4,3.6);if(near2(p))c.splat?.(1);gore.hit(p.clone().add(V(0,.15,0)),d,1);
     const J=n.J;if(!J){n.gone=true;return}const L=LINKS[n.kind],P=n.rag={};for(const k in L.r)P[k]={p:J[k].clone(),o:V(),v:V(-Math.sin(n.yaw)*n.v,0,-Math.cos(n.yaw)*n.v),r:L.r[k]*n.s};
     const len=(a,b)=>P[a].p.distanceTo(P[b].p);n.links=[];for(let i=0;i<L.body.length;i++)for(let j=0;j<i;j++)n.links.push([P[L.body[i]],P[L.body[j]],len(L.body[i],L.body[j]),0]);
@@ -107,7 +111,7 @@ export function create(c){
     n.still=0;n.age=0;n.pooled=false;push(n,p,d,3.2+Math.min(power,110)*.045);
     if(power>300){for(let i=0;i<3;i++)tear(n,d);spill(n,d)}else{if(Math.random()<.4+(power-34)/70)tear(n,d,p);if(Math.random()<.35)spill(n,d)}}
   function push(n,p,d,speed){if(!n.rag)return;n.still=0;n.age=Math.min(n.age,4);for(const k in n.rag){const o=n.rag[k],f=Math.exp(-o.p.distanceToSquared(p)*3.2);o.v.addScaledVector(d,speed*(.25+.9*f));o.v.y+=speed*(.16+.4*f)}}
-  const g1=V(),g2=V(),near2=p=>!P.xr&&p.distanceTo(me)<2.3;
+  const g1=V(),g2=V(),near2=p=>!P.xr&&p.distanceTo(self)<2.3;
   /* ---------- tearing: a limb, head or tail comes away and falls on its own, with raw ends that pump blood ---------- */
   const PART={ape:{e0:['w0'],e1:['w1'],k0:['f0'],k1:['f1'],hd:['hd']},raptor:{k0:['a0','f0'],k1:['a1','f1'],hd:['hd'],t:['t']}};
   function tear(n,d,near=null){const R=n.rag;if(!R)return false;n.cut??={};const all=PART[n.kind],left=Object.keys(all).filter(k=>!n.cut[k]);if(!left.length)return false;
@@ -132,11 +136,11 @@ export function create(c){
     if(!n.pooled&&Math.random()<dt*22)gore.drip(b,.16)}
 
   /* best target in front of the player, for the keyboard and touch punch */
-  function aim(yaw,range=2.9,dead=false){let best=null,score=9;for(const n of list){if((n.mode=='dead')!=dead)continue;const m=chestOf(n).sub(me),far=Math.hypot(m.x,m.z),a=Math.abs(wrap(Math.atan2(-m.x,-m.z)-yaw));if(far<range&&Math.abs(m.y)<1.9&&(a<1||far<1)&&far+a<score){score=far+a;best=n}}return best}
+  function aim(yaw,range=2.9,dead=false){let best=null,score=9;for(const n of[...list,...players]){if((n.mode=='dead')!=dead||n.out)continue;const m=chestOf(n).sub(me),far=Math.hypot(m.x,m.z),a=Math.abs(wrap(Math.atan2(-m.x,-m.z)-yaw));if(far<range&&Math.abs(m.y)<1.9&&(a<1||far<1)&&far+a<score){score=far+a;best=n}}return best}
   function punch(n,power,dir){if(!n)return false;const m=chestOf(n).sub(me);if(Math.hypot(m.x,m.z)>1.95||Math.abs(m.y)>1.9)return false;return strike(n,power,m,me.clone().addScaledVector(m,.75))}
   /* a real swing in VR: a fast free hand that meets a body */
   const coolH=[0,0];function swing(i,p,vel,dt){coolH[i]-=dt;const s=vel.length();if(s<2.4||coolH[i]>0)return 0;
-    for(const n of list){const m=chestOf(n).sub(p);if(m.length()<.62*n.s+.1&&m.dot(vel)>0&&strike(n,clamp(s*9,20,55),vel.clone(),p.clone())){coolH[i]=.35;return s}}return 0}
+    for(const n of[...list,...players]){if(n.out)continue;const m=chestOf(n).sub(p);if(m.length()<.62*n.s+.1&&m.dot(vel)>0&&strike(n,clamp(s*9,20,55),vel.clone(),p.clone())){coolH[i]=.35;return s}}return 0}
 
   /* ---------- dust ---------- */
   const DN=70,dp=new Float32Array(DN*3).fill(-999),da=new Float32Array(DN),dv=Array.from({length:DN},()=>V());let di=0;
@@ -155,7 +159,7 @@ export function create(c){
   const plain=new THREE.MeshLambertMaterial({vertexColors:true}),parts={};
   const add=(name,per,geo)=>{const m=new THREE.InstancedMesh(geo,plain,SHOW*per);m.count=0;m.frustumCulled=false;m.receiveShadow=true;m.instanceColor=new THREE.InstancedBufferAttribute(new Float32Array(SHOW*per*3).fill(1),3);if(/L$/.test(name))m.scale.x=-1;scene.add(m);parts[name]={m,per}};
   add('body',1,mould([[0,-.34,.14,.56,.48,.44,F],[0,-.4,.25,.48,.46,.34,S],[0,-.54,.22,.48,.48,.44,F],[0,-.62,.36,.4,.3,.36,F]]));add('head',1,mould([[0,.03,.06,.26,.28,.29,F],[0,.15,.09,.14,.2,.24,F],[0,-.01,-.07,.2,.17,.12,K],[0,.045,-.09,.21,.055,.09,K],[0,-.065,-.1,.17,.13,.15,K]]));
-  for(const n of['joint','upper_arm','forearm','thigh','shin'])add(n,n=='joint'?4:2,one(F));for(const s of'LR'){add('hand'+s,1,mould([[0,0,0,.13,.09,.17,K]]));add('foot'+s,1,mould([[0,0,0,.11,.065,.21,K]]))}
+  for(const n of['joint','upper_arm','forearm','thigh','shin'])add(n,n=='joint'?4:2,one(F));for(const s of'LR'){add('hand'+s,1,mould([[0,0,0,.13,.09,.17,K]]));add('palm'+s,1,mould([[0,0,-.02,.13,.05,.22,K]]));add('foot'+s,1,mould([[0,0,0,.11,.065,.21,K]]))}
   add('r_body',1,mould([[0,0,0,.42,.44,.6,Y],[0,-.02,-.4,.4,.42,.6,Y],[0,.25,-.8,.17,.5,.2,Y]]));add('r_tail',1,mould([[0,0,.4,.2,.2,1,Y],[0,.04,1.1,.09,.09,1.2,'#3a2a20']]));add('r_head',1,mould([[0,.04,-.08,.15,.16,.24,Y],[0,.02,-.27,.09,.08,.3,K]]));add('r_jaw',1,mould([[0,-.05,-.2,.07,.045,.36,W]]));
   add('r_thigh',2,one(Y));add('r_shin',2,one(Y));add('r_meta',2,one(K));for(const s of'LR')add('r_foot'+s,1,mould([[0,.03,-.08,.1,.05,.24,K]]));
   const eyes=(x,y,z,r,col)=>mould([-1,1].flatMap(s=>[[s*x,y,z,r*2,r*2,r*2,col],r>.015?[s*(x+r*.62),y,z-r*.35,r*.5,r*1.3,r*.8,'#080504']:[s*x,y,z-r*.5,r*1.25,r*1.25,r*1.25,'#080504']]));
@@ -165,11 +169,19 @@ export function create(c){
   const put=(name,i,p,q,s=one3)=>{const o=parts[name];M.compose(p,q,T.copy(s).multiplyScalar(scaleN));if(/L$/.test(name)){const e=M.elements;for(const k of[1,2,4,8,12])e[k]*=-1}o.m.setMatrixAt(i,M);o.m.instanceColor.setXYZ(i,tint.r,tint.g,tint.b);if(o.sp){o.sp.setX(i,cur.spat||0);const w=name.endsWith('body')?cur.wb:name.endsWith('head')?cur.wh:null;w?.[0]?o.w0.setXYZW(i,...w[0]):o.w0.setW(i,0);w?.[1]?o.w1.setXYZW(i,...w[1]):o.w1.setW(i,0)}};let cur=null;
   const bone=(name,i,a,b,w)=>{const v=b.clone().sub(a),l=Math.max(v.length(),.001);put(name,i,a.clone().add(b).multiplyScalar(.5),Q2.setFromUnitVectors(UP,v.divideScalar(l)),V(w/2,l/2/scaleN+w*.3,w/2))};
   const ax=V(1,0,0),az=V(0,0,1),turnQ=(y,x,z=0)=>new THREE.Quaternion().setFromAxisAngle(UP,y).multiply(Q.setFromAxisAngle(ax,x)).multiply(Q2.setFromAxisAngle(az,z)).clone();
+  const speck=V(.001,.001,.001),noPalms=(i,p,q)=>{put('palmL',i,p,q,speck);put('palmR',i,p,q,speck)};
+  /* another player: head and hands where theirs really are, the rest worked out from those */
+  function drawPlayer(n,i){scaleN=1;const e=n.head,q=turnQ(n.yaw,0),at=(x,y,z)=>V(x,y,z).applyQuaternion(q).add(e),dir=(x,y,z)=>V(x,y,z).applyQuaternion(q),g=height(e.x,e.z),air=e.y-g>1.45,go=clamp(n.v/2,0,1);
+    tint.setRGB(...n.col);if(n.flash>0)tint.multiplyScalar(1+n.flash*1.6);n.E=e.clone();n.Q=q;const J=n.J={b:at(0,-.46,.2),hd:V(0,.03,.05).applyQuaternion(n.hq).add(e)};put('body',i,e,q);put('head',i,e,n.hq);put('eyes',i,e,n.hq);
+    for(const a of[0,1]){const sd=a?1:-1,sh=at(.21*sd,-.24,.08),h=n.hands[a].clone().sub(sh).clampLength(0,1.3).add(sh),r=Math.max(.42,h.distanceTo(sh)*.503),el=bend(sh,h,r,r,dir(sd,-.15,.5)),L=a?'R':'L';
+      J['s'+a]=sh.clone();J['e'+a]=el.clone();J['w'+a]=h.clone();put('joint',i*4+a*2,sh,q,V(.105,.105,.105));put('joint',i*4+a*2+1,el,q,V(.066,.066,.066));bone('upper_arm',i*2+a,sh,el,.17);bone('forearm',i*2+a,el,h,.145);put('hand'+L,i,h,n.hqs[a],n.open[a]?speck:one3);put('palm'+L,i,h,n.hqs[a],n.open[a]?one3:speck);
+      const fp=(n.ph+a*.5+.25)%1,fz=fp<.5?lerp(-.16,.16,fp*2):lerp(.16,-.16,fp*2-1),top=at(.12*sd,-.67,.36),f=at(.17*sd,-1,.36+fz*go);if(air)f.copy(at(.15*sd,-1.0,.33));else f.y=height(f.x,f.z)+.035+(fp<.5?0:.09*go*Math.sin((fp*2-1)*Math.PI));f.sub(top).clampLength(0,.41).add(top);
+      const kn=bend(top,f,.21,.21,dir(.4*sd,0,-1));J['h'+a]=top.clone();J['k'+a]=kn.clone();J['f'+a]=f.clone();bone('thigh',i*2+a,top,kn,.17);bone('shin',i*2+a,kn,f,.115);put('foot'+L,i,f.addScaledVector(dir(0,0,-.05),1),q)}}
   function drawApe(n,i,t){const s=scaleN=n.s,k=n.down,f0=-Math.sin(n.yaw),f1=-Math.cos(n.yaw),slope=(height(n.p.x+f0*.5,n.p.z+f1*.5)-height(n.p.x-f0*.5,n.p.z-f1*.5)),go=clamp(Math.abs(n.v)/2,0,1);
     const bob=Math.sin(n.ph*12.566)*.035*go+Math.sin(t*1.8+n.tone*20)*.008,q=turnQ(n.yaw,Math.atan(slope)*(1-k)+n.rear*.75+(n.mode=='hurt'?.25:0),k*1.45*(n.tone>1?1:-1)),e=V(0,(lerp(.98,.42,k)+bob+n.rear*.22)*s,-.12*(1-n.rear)*s).applyAxisAngle(UP,n.yaw).add(n.p);
     const at=(x,y,z)=>V(x*s,y*s,z*s).applyQuaternion(q).add(e),dir=(x,y,z)=>V(x,y,z).applyQuaternion(q),yq=turnQ(n.yaw,0),gnd=(x,z,up)=>{const g=V(x*s,0,z*s).applyQuaternion(yq).add(n.p);g.y=height(g.x,g.z)+up;return g};
     const c1=n.side=='friend'?.95*n.tone:1;n.side=='friend'?tint.setRGB(c1,c1,c1):tint.setRGB(2.1*n.tone,1.02,.62);if(n.flash>0)tint.multiplyScalar(1+n.flash*1.6);
-    n.E=e.clone();n.Q=q;const J=n.J={b:at(0,-.46,.2),hd:null};put('body',i,e,q);const hq=turnQ(n.yaw+n.look*.8,n.mode=='warn'?.15:k*.3-.05,k*1.2);put('head',i,e,hq);put('eyes',i,e,hq);J.hd=V(0,.03*s,.05*s).applyQuaternion(hq).add(e);
+    n.E=e.clone();n.Q=q;const J=n.J={b:at(0,-.46,.2),hd:null};noPalms(i,e,q);put('body',i,e,q);const hq=turnQ(n.yaw+n.look*.8,n.mode=='warn'?.15:k*.3-.05,k*1.2);put('head',i,e,hq);put('eyes',i,e,hq);J.hd=V(0,.03*s,.05*s).applyQuaternion(hq).add(e);
     for(const a of[0,1]){const sd=a?1:-1,p=(n.ph+a*.5)%1,sw=p<.5?lerp(-.42,.3,p*2):lerp(.3,-.42,p*2-1),lift=p<.5?0:.22*Math.sin((p*2-1)*Math.PI);
       let h=gnd(.23*sd,lerp(-.3+.04*sd,sw,go),.055+lift*go);
       if(n.rear>.05){const b=Math.sin(n.t*22+a*Math.PI);h.lerp(at(.11*sd,-.44,-.08-.16*Math.max(0,b)),n.rear)}
@@ -195,7 +207,7 @@ export function create(c){
   function frame(right,along,rest){bx.copy(right).normalize();by.copy(along).addScaledVector(bx,-along.dot(bx)).normalize();bz.crossVectors(bx,by);mA.makeBasis(bx,by,bz);const r=V(...rest).normalize();mB.makeBasis(V(1,0,0),r,V(1,0,0).cross(r));return new THREE.Quaternion().setFromRotationMatrix(mA.multiply(mB.transpose()))}
   const mid=(a,b)=>a.clone().add(b).multiplyScalar(.5);
   function drawDead(n,i){const s=scaleN=n.s,R=n.rag,P=k=>R[k].p,ape=n.kind=='ape',H=mid(P('h0'),P('h1'));
-    if(ape){n.side=='friend'?tint.setScalar(.95*n.tone):tint.setRGB(2.1*n.tone,1.02,.62);const Sh=mid(P('s0'),P('s1')),q=frame(P('s1').clone().sub(P('s0')).add(P('h1')).sub(P('h0')),Sh.clone().sub(H),[0,.43,-.28]),e=mid(Sh,H).sub(V(0,-.455*s,.22*s).applyQuaternion(q)),at=(x,y,z)=>V(x*s,y*s,z*s).applyQuaternion(q).add(e);n.E=e;n.Q=q;put('body',i,e,q);
+    if(ape){n.col?tint.setRGB(...n.col):n.side=='friend'?tint.setScalar(.95*n.tone):tint.setRGB(2.1*n.tone,1.02,.62);const Sh=mid(P('s0'),P('s1')),q=frame(P('s1').clone().sub(P('s0')).add(P('h1')).sub(P('h0')),Sh.clone().sub(H),[0,.43,-.28]),e=mid(Sh,H).sub(V(0,-.455*s,.22*s).applyQuaternion(q)),at=(x,y,z)=>V(x*s,y*s,z*s).applyQuaternion(q).add(e);n.E=e;n.Q=q;noPalms(i,e,q);put('body',i,e,q);
       const X=k=>R['x'+k]?.p,cut=(k,b,to,r)=>{if(!X(k))return;gore.cap(b,b.clone().sub(to),r*s);gore.cap(X(k),X(k).clone().sub(own[k]),r*s)},own={e0:P('w0'),e1:P('w1'),k0:P('f0'),k1:P('f1'),hd:P('hd')},hq=turnTo(q,[0,.19,-.05],P('hd').clone().sub(X('hd')||at(0,-.16,.1))),hp=P('hd').clone().sub(V(0,.03*s,.05*s).applyQuaternion(hq));put('head',i,hp,hq);n.belly=at(rr(-.002,.002),-.52,-.08);n.neck=at(0,-.02,-.03);if(X('hd'))cut('hd',n.neck,at(0,-.4,.1),.1);
       for(const a of[0,1]){const sh=P('s'+a),el=P('e'+a),h=P('w'+a),top=P('h'+a),kn=P('k'+a),f=P('f'+a);put('joint',i*4+a*2,sh,q,V(.105,.105,.105));put('joint',i*4+a*2+1,el,q,V(.066,.066,.066));bone('upper_arm',i*2+a,sh,el,.17);const e2=X('e'+a)||el,k2=X('k'+a)||kn;cut('e'+a,el,sh,.055);cut('k'+a,kn,top,.062);bone('forearm',i*2+a,e2,h,.145);put(a?'handR':'handL',i,h,turnTo(q,[0,-1,0],h.clone().sub(e2)));bone('thigh',i*2+a,top,kn,.17);bone('shin',i*2+a,k2,f,.115);put(a?'footR':'footL',i,f,turnTo(q,[0,-1,0],f.clone().sub(k2)))}
       scaleN=.001;put('eyes',i,hp,hq);return}   // closed eyes
@@ -207,8 +219,8 @@ export function create(c){
   const quad=new THREE.PlaneGeometry(2,2).rotateX(-Math.PI/2),shades=new THREE.InstancedMesh(quad,new THREE.ShaderMaterial({transparent:true,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-4,polygonOffsetUnits:-8,vertexShader:'varying vec2 u;void main(){u=uv*2.-1.;gl_Position=projectionMatrix*viewMatrix*instanceMatrix*vec4(position,1.);}',fragmentShader:'varying vec2 u;void main(){gl_FragColor=vec4(.05,.04,.03,.5*smoothstep(1.,.25,length(u)));}'}),SHOW);shades.frustumCulled=false;scene.add(shades);
   const bars=new THREE.InstancedMesh(new THREE.PlaneGeometry(1,1),new THREE.ShaderMaterial({transparent:true,depthWrite:false,vertexShader:'varying vec2 u;varying float h;void main(){u=uv;h=instanceMatrix[0].x;vec4 v=viewMatrix*vec4(instanceMatrix[3].xyz,1.);v.xy+=position.xy*vec2(.8,.075);gl_Position=projectionMatrix*v;}',fragmentShader:'varying vec2 u;varying float h;void main(){vec3 c=u.x<h?mix(vec3(.85,.16,.08),vec3(.95,.62,.16),h):vec3(.1,.07,.05);float e=step(.02,u.x)*step(u.x,.98)*step(.16,u.y)*step(u.y,.84);gl_FragColor=vec4(mix(vec3(.05,.03,.02),c,e),.9);}'}),SHOW);bars.frustumCulled=false;bars.count=0;scene.add(bars);
   const SH=V(.55,0,.65).normalize(),sx=V(),nz=V(),ny=V();
-  function draw(t,limit){const seen=list.filter(n=>n.far<limit&&!n.gone).sort((a,b)=>a.far-b.far).slice(0,SHOW);slot=slotR=0;let b=0;
-    seen.forEach((n,i)=>{cur=n;n.rag?drawDead(n,n.kind=='ape'?slot++:slotR++):n.kind=='ape'?drawApe(n,slot++,t):drawRaptor(n,slotR++,t);
+  function draw(t,limit){const seen=[...players.filter(n=>n.far<limit&&!n.out),...list.filter(n=>n.far<limit&&!n.gone).sort((a,b)=>a.far-b.far)].slice(0,SHOW);slot=slotR=0;let b=0;
+    seen.forEach((n,i)=>{cur=n;n.player?drawPlayer(n,slot++):n.rag?drawDead(n,n.kind=='ape'?slot++:slotR++):n.kind=='ape'?drawApe(n,slot++,t):drawRaptor(n,slotR++,t);
       const L=(n.kind=='ape'?1.25:1.7)*n.s*(1-.4*n.down),x=n.p.x+SH.x*L*.55,z=n.p.z+SH.z*L*.55,y=height(x,z);ny.set(height(x-.4,z)-height(x+.4,z),.8,height(x,z-.4)-height(x,z+.4)).normalize();nz.copy(SH).addScaledVector(ny,-SH.dot(ny)).normalize();sx.crossVectors(ny,nz);
       M.makeBasis(sx.multiplyScalar(.55*n.s),ny,nz.multiplyScalar(L));M.setPosition(x,y+.05,z);shades.setMatrixAt(i,M);
       if(n.show>0&&n.mode!='dead'){M.identity();M.elements[0]=n.hp/n.K.hp;M.setPosition(n.p.x,n.p.y+(n.K.tall+.45)*n.s,n.p.z);bars.setMatrixAt(b++,M)}});
@@ -224,13 +236,37 @@ export function create(c){
       const f=new THREE.InstancedMesh(own(layers,g),fur,0);f.instanceMatrix=new THREE.InstancedBufferAttribute(o.m.instanceMatrix.array,16,false,layers);f.instanceColor=new THREE.InstancedBufferAttribute(o.m.instanceColor.array,3,false,layers);f.frustumCulled=false;f.receiveShadow=true;scene.add(f);Object.assign(o,{fur:f,near,layers})}}
 
   let clock=0;
-  function update(dt,active){clock+=dt;me.copy(headPos());hurtAt+=dt;flash=Math.max(0,flash-dt*2.2);
-    if(out>0){out-=dt;if(out<=0){out=0;hp=100;hurtAt=99;c.knockedOut(false);me.copy(headPos())}}else if(hurtAt>5)hp=Math.min(100,hp+14*dt);
-    for(const n of list){n.far=Math.hypot(n.p.x-me.x,n.p.z-me.z);if(n.far<150)think(n,dt,active);if(n.rag)ragdoll(n,dt);else if(n.hp<n.K.hp*.7&&n.far<40&&Math.random()<dt*2.5)gore.drip(n.p,.07)}if((check-=dt)<0){check=1;newcomers()}gore.update(dt);
+  function update(dt,active){clock+=dt;self.copy(headPos());me.copy(self);world.out=out>0;world.torch=!!api.torch;world.active=active;const folk=[world,...players.map(q=>q.aim)];hurtAt+=dt;flash=Math.max(0,flash-dt*2.2);
+    if(out>0){out-=dt;if(out<=0){out=0;hp=100;hurtAt=99;c.knockedOut(false);self.copy(headPos())}}else if(hurtAt>5)hp=Math.min(100,hp+14*dt);
+    for(const q of players){q.far=Math.hypot(q.p.x-self.x,q.p.z-self.z);q.show-=dt;q.flash=Math.max(0,q.flash-dt*5)}
+    for(const n of list){n.far=Math.hypot(n.p.x-self.x,n.p.z-self.z);
+      if(api.net?.guest){if(n.mode!='dead')puppet(n,dt)}
+      else{let best=1e9;whom=world;for(const w of folk){const q=Math.hypot(n.p.x-w.p.x,n.p.z-w.p.z)+(w.out||!w.active?300:0)-(w.id==n.tg?2:0);if(q<best){best=q;whom=w}}n.tg=whom.id;me.copy(whom.p);if(best<450&&Math.hypot(n.p.x-me.x,n.p.z-me.z)<150)think(n,dt,active);me.copy(self);whom=world}
+      if(n.rag)ragdoll(n,dt);else if(n.hp<n.K.hp*.7&&n.far<40&&Math.random()<dt*2.5)gore.drip(n.p,.07)}if((check-=dt)<0){check=1;newcomers()}gore.update(dt);
     runDust(dt);gore.begin();draw(clock,P.xr?90:140);gore.end();
     // bloody hands leave prints
     if(bloody>.12)hands.forEach((h,i)=>{if(h.on&&!wasOn[i]&&h.p.y-height(h.p.x,h.p.z)<.2&&Math.random()<bloody*1.3)gore.drip(h.p,.09+.06*bloody);wasOn[i]=h.on});for(const o of Object.values(parts))if(o.fur){o.fur.instanceMatrix.needsUpdate=o.fur.instanceColor.needsUpdate=true;for(const k of['w0','w1','sp'])o.fur.geometry.attributes[k].needsUpdate=true}
     if(bloody>0){bloody=Math.max(0,bloody-dt*.006);if(wet(me.x,me.z)&&me.y-height(me.x,me.z)<2.2)bloody=Math.max(0,bloody-dt*.6)}}
   const wasOn=[false,false];
-  const api={tear,spill,list,fires:[],spikes:[],torch:null,harm,heal(v){if(!out)hp=Math.min(100,hp+v)},update,aim,punch,swing,puff,dress,strike,calm(){hp=100;out=0;for(const n of list)if(fighting(n)||n.mode=='warn'){n.peace=8;n.goal=[...n.home];set(n,'calm',25)}},get hp(){return hp},get out(){return out},get flash(){return flash},get bloody(){return bloody}};return api
+  /* ---------- playing together. One player's game runs the animals and tells the others, whose copies follow along ---------- */
+  const MODES=['calm','warn','chase','wind','rest','hurt'],SIDES=['friend','rival','hunter'],r2=v=>Math.round(v*100)/100;
+  function puppet(n,dt){const w=n.wire;if(!w)return;n.t-=dt;n.flash=Math.max(0,n.flash-dt*5);n.show-=dt;w.x-=Math.sin(w.yaw)*w.v*dt;w.z-=Math.cos(w.yaw)*w.v*dt;const k=ease(9,dt);if(Math.hypot(w.x-n.p.x,w.z-n.p.z)>8){n.p.x=w.x;n.p.z=w.z}
+    n.p.x+=(w.x-n.p.x)*k;n.p.z+=(w.z-n.p.z)*k;const turn=wrap(w.yaw-n.yaw)*k;n.yaw+=turn;n.tw+=(turn/Math.max(dt,.001)-n.tw)*ease(5,dt);n.v+=(w.v-n.v)*k;settle(n,dt,n.far,Math.atan2(n.p.x-self.x,n.p.z-self.z))}
+  const drop=n=>{n.cleared=true;list.splice(list.indexOf(n),1)};
+  const herd={
+    snapshot:()=>list.filter(n=>n.mode!='dead').map(n=>[n.id,n.kind=='ape'?0:1,SIDES.indexOf(n.side),r2(n.s),r2(n.tone),r2(n.p.x),r2(n.p.z),r2(wrap(n.yaw)),r2(n.v),MODES.indexOf(n.mode),r2(clamp(n.t,-1,30)),Math.round(n.hp),n.arm]),
+    follow(l){const seen=new Set();for(const a of l){if(!Array.isArray(a)||a.length!=13||!a.every(Number.isFinite))continue;const[id,k,sd,s,tone,x,z,yaw,v,m,t,h,arm]=a;if(!SIDES[sd]||!MODES[m]||Math.hypot(x,z)>480)continue;seen.add(id);let n=list.find(n=>n.id==id);if(n?.mode=='dead')continue;
+        if(!n){n=add1(k?'raptor':'ape',SIDES[sd],x,z,10,x,z,0);n.id=id;n.yaw=yaw;n.s=clamp(s,.5,1.5);n.tone=clamp(tone,.5,1.5)}
+        n.wire={x,z,yaw,v:clamp(v,-9,9)};n.hp=h;n.arm=arm?1:0;const mode=MODES[m];if(mode!=n.mode){if(mode=='warn')sound(n.kind=='ape'?'roar':'screech',n.p,n.tone);if(mode=='wind'&&n.kind=='raptor')sound('hiss',n.p,n.tone);n.mode=mode;n.t=t}else if(Math.abs(n.t-t)>.25)n.t=t}
+      for(const n of [...list])if(n.mode!='dead'&&!seen.has(n.id))drop(n)},
+    find:id=>list.find(n=>n.id==id),
+    /* what the host says happened to an animal. Your own blows were already shown when you made them */
+    seen(id,power,d,p,own,died){const n=list.find(n=>n.id==id);if(!n)return;if(!own)strike(n,power,d,p,-1);if(died&&n.mode!='dead')die(n,p,d,power)},
+    join(){for(const n of [...list])drop(n)},
+    leave(){uid=list.reduce((m,n)=>Math.max(m,n.id),uid);for(const n of list){n.tg=0;n.home=[n.p.x,n.p.z];n.r=10;n.wire=null;if(n.mode!='dead')set(n,'calm',3)}players.length=0},
+    player(id,col){const n={player:id,col,kind:'ape',K:KIND.ape,side:'friend',s:1,tone:1,mode:'calm',p:V(0,-99,0),head:V(0,-99,0),hq:new THREE.Quaternion(),hands:[V(),V()],hqs:[new THREE.Quaternion(),new THREE.Quaternion()],open:[0,0],yaw:0,v:0,ph:0,hp:100,out:true,down:0,flash:0,show:0,far:999};n.aim={id,p:n.head,out:true,torch:false,active:false};players.push(n);return n},
+    /* another player was knocked out: their body stays behind */
+    corpse(q,d){if(!q.J||q.far>140)return;const n=add1('ape','friend',q.p.x,q.p.z,5,q.p.x,q.p.z,0);n.id=-n.id;n.p.copy(q.p);n.yaw=q.yaw;n.s=1;n.tone=1;n.col=q.col;n.J=q.J;n.E=q.E;n.Q=q.Q;n.far=q.far;n.heir=true;die(n,chestOf(q),d,60)},
+    players,bleed(n,d,f){n.flash=.6;gore.hit(chestOf(n).addScaledVector(d,-.2),d,f);sound('squelch',n.p,1);sound('smack',n.p,1)}};
+  const api={net:null,herd,tear,spill,list,fires:[],spikes:[],torch:null,harm,heal(v){if(!out)hp=Math.min(100,hp+v)},update,aim,punch,swing,puff,dress,strike,calm(){hp=100;out=0;for(const n of list)if(fighting(n)||n.mode=='warn'){n.peace=8;n.goal=[...n.home];set(n,'calm',25)}},get hp(){return hp},get out(){return out},get flash(){return flash},get bloody(){return bloody}};return api
 }

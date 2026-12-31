@@ -50,6 +50,11 @@ h1{font:400 clamp(34px,7vw,64px)/1 "Bowlby One",Impact,sans-serif;margin:0 0 12p
 #hurt{position:fixed;inset:0;pointer-events:none;opacity:0;background:radial-gradient(transparent 45%,rgba(150,20,8,.8))}
 #out{position:fixed;inset:0;display:grid;place-content:center;text-align:center;background:rgba(20,10,6,.78);font:400 clamp(28px,6vw,52px)/1.1 "Bowlby One",Impact,sans-serif}
 #pad button.on{background:var(--fire)}
+#mp,#join,#room{display:flex;flex-wrap:wrap;gap:10px;align-items:center}#mp,#room{margin-top:14px}
+#mp button,#room button{background:rgba(255,244,223,.16)}#mp button:disabled{cursor:progress}
+#code{font:600 17px Rubik,system-ui,sans-serif;min-height:48px;width:8.5em;border:2px solid rgba(255,244,223,.35);border-radius:10px;padding:0 14px;background:rgba(21,12,7,.6);color:var(--ink);text-transform:uppercase;user-select:text;-webkit-user-select:text}#code::placeholder{text-transform:none;color:rgba(255,244,223,.7)}#code:focus-visible{outline:3px solid var(--fire);outline-offset:2px}
+#rcode{letter-spacing:.12em}#mpnote:empty{display:none}#mpnote.bad{color:#ffc27a}
+#mates{position:fixed;left:16px;bottom:16px;padding:6px 12px;border-radius:10px;background:rgba(42,26,16,.72);font-size:15px;pointer-events:none}.touch #mates{bottom:auto;top:16px}
 [hidden]{display:none!important}
 </style>
 </head>
@@ -58,6 +63,7 @@ h1{font:400 clamp(34px,7vw,64px)/1 "Bowlby One",Impact,sans-serif;margin:0 0 12p
 <div id="bag" hidden></div>
 <div id="gain" role="status"></div><div id="work" aria-hidden="true"><i></i></div>
 <div id="top" hidden><div id="hp" role="img" aria-label="Health">Health<div><i></i></div></div><button id="craft" hidden aria-expanded="false" aria-controls="menu2">Craft</button><button id="build" aria-expanded="false" aria-controls="menu2">Build</button></div>
+<div id="mates" role="status" hidden></div>
 <div id="menu2" role="group" hidden></div>
 <div id="place" hidden><span id="pname" role="status"></span><button id="put">Place</button><button id="cancel">Cancel</button></div>
 <canvas id="splat" width="1280" height="720" aria-hidden="true"></canvas>
@@ -70,6 +76,9 @@ h1{font:400 clamp(34px,7vw,64px)/1 "Bowlby One",Impact,sans-serif;margin:0 0 12p
   <h1>Stone Age Gorilla</h1>
   <p>Your arms are your legs. Run on your knuckles, slam the ground to jump, and grab trees and rocks to climb. Explore the lakes, the giant trees, the standing stones and the volcano. Dark gorillas are friendly. Red ones and raptors will fight you, so punch back or climb out of reach. Build a campfire to rest and heal, and a crafting table to make tools and walls.</p>
   <div id="row"><button id="play">Play</button><button id="vr" hidden>Enter VR</button></div>
+  <div id="mp" hidden><button id="host">Start a room</button><form id="join"><input id="code" maxlength="5" size="7" placeholder="Room code" aria-label="Room code" autocomplete="off" autocapitalize="characters" spellcheck="false"><button>Join</button></form></div>
+  <div id="room" hidden><span>Room <b id="rcode"></b></span><span id="rcount"></span><button id="copy">Copy link</button><button id="leave">Leave</button></div>
+  <p id="mpnote" role="status"></p>
   <p id="note">Loading the forest…</p>
 </div>
 <script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.180.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.180.0/examples/jsm/"}}</script>
@@ -484,10 +493,21 @@ const chest=part(furG,furMat,.56,.48,.44),back=part(silverG,furMat,.48,.46,.34),
 const hp=(g,m,s,p)=>{const o=part(g,m,...s,headG);o.position.set(...p)};
 hp(furG,furMat,[.26,.28,.29],[0,.03,.06]);hp(furG,furMat,[.14,.2,.24],[0,.15,.09]);hp(smooth,skinMat,[.2,.17,.12],[0,-.01,-.07]);hp(smooth,skinMat,[.21,.055,.09],[0,.045,-.09]);hp(smooth,skinMat,[.17,.13,.15],[0,-.065,-.1]);
 for(const x of[-.05,.05]){hp(smooth,lam('#d98a3a'),[.026,.022,.02],[x,.015,-.128]);hp(smooth,lam('#050505'),[.013,.013,.013],[x,.015,-.137])}
-const limb=()=>({ball:part(furG,furMat,.25,.25,.25),elbow:part(furG,furMat,.15,.15,.15),up:part(furG,furMat,1,1,1),low:part(furG,furMat,1,1,1),hand:part(smooth,skinMat,.13,.09,.17),thigh:part(furG,furMat,1,1,1),shin:part(furG,furMat,1,1,1),foot:part(smooth,skinMat,.11,.065,.21),fp:V(),from:V(),t:1});
+const limb=()=>({ball:part(furG,furMat,.25,.25,.25),elbow:part(furG,furMat,.15,.15,.15),up:part(furG,furMat,1,1,1),low:part(furG,furMat,1,1,1),hand:part(smooth,skinMat,.13,.09,.17),palm:part(smooth,skinMat,.13,.05,.2),q:new THREE.Quaternion(),open:0,thigh:part(furG,furMat,1,1,1),shin:part(furG,furMat,1,1,1),foot:part(smooth,skinMat,.11,.065,.21),fp:V(),from:V(),t:1});
 const limbs=[limb(),limb()];
 const blob=new THREE.Mesh(new THREE.CircleGeometry(.55,24),new THREE.ShaderMaterial({transparent:true,depthWrite:false,uniforms:{o:{value:.4}},vertexShader:'varying vec2 p;void main(){p=uv*2.-1.;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',fragmentShader:'varying vec2 p;uniform float o;void main(){gl_FragColor=vec4(.08,.05,.02,o*(1.-smoothstep(.15,1.,length(p))));}'}));scene.add(blob);
 const bodyQ=new THREE.Quaternion();let ready=false;
+/* How each hand is held: a fist on the ground, round a tool or in a punch, and open for climbing, jumping and VR. It lies flat on whatever it touches.
+   A controller's own axes are: -z towards the thumb, x out of the back of the right hand (into the left), y back along the arm */
+const GRIPQ=[-1,1].map(s=>new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(V(0,0,s),V(s,0,0),V(0,1,0)))),handB=new THREE.Matrix4(),wantQ=new THREE.Quaternion();
+const lay=(up,fwd,q)=>{const z=fwd.clone().addScaledVector(up,-fwd.dot(up)).negate();if(z.lengthSq()<1e-4)z.set(0,0,1).applyQuaternion(bodyQ);z.normalize();return q.setFromRotationMatrix(handB.makeBasis(V().crossVectors(up,z).normalize(),up,z))};
+function turnHand(L,i,s,h,el,dt){const k=hands[i],n=k.n,tool=i&&made?.held,fwd=V(-.12*s,0,-1).applyQuaternion(bodyQ);let open,ease=20;
+  if(P.xr){const g=pads[i];open=!tool&&!(g?.buttons[0]?.pressed||g?.buttons[1]?.pressed);wantQ.copy(P.rot[i]).multiply(GRIPQ[i]);ease=60}
+  else if(k.punch||tool&&!k.on){open=false;wantQ.copy(P.rot[i])}
+  else if(k.on){open=!tool&&n.y<.62;lay(n.clone(),open?fwd.multiplyScalar(.5).add(UP).addScaledVector(V(1,0,0).applyQuaternion(bodyQ),-.12*s):fwd,wantQ)}
+  else{const air=climbing||P.was==false&&jumpT<0&&!keys.KeyW;open=!tool&&(climbing||air&&P.vel.y<-2.5);const arm=h.clone().sub(el).normalize();
+    if(climbing)lay(V(0,.25,1).applyQuaternion(bodyQ).normalize(),V(0,1,-.2),wantQ);else if(open)lay(V(0,.8,-.6).applyQuaternion(bodyQ),arm.multiplyScalar(.6).add(fwd),wantQ);else{lay(UP.clone(),fwd,wantQ);wantQ.multiply(new THREE.Quaternion().setFromAxisAngle(V(1,0,0),-.35))}}
+  ready?L.q.slerp(wantQ,1-Math.exp(-ease*dt)):L.q.copy(wantQ);L.open=open?1:0;for(const[m,on]of[[L.hand,!open],[L.palm,open]]){m.visible=on;m.position.copy(h);m.quaternion.copy(L.q)}}
 function bend(a,b,u,l,hint){const ab=b.clone().sub(a),d=clamp(ab.length(),.01,u+l-.001),n=ab.normalize(),k=(u*u-l*l+d*d)/(2*d),h=Math.sqrt(Math.max(0,u*u-k*k));return a.clone().addScaledVector(n,k).addScaledVector(hint.addScaledVector(n,-hint.dot(n)).normalize(),h)}
 function bone(m,a,b,w){const d=b.clone().sub(a),l=Math.max(d.length(),.001);m.position.copy(a).add(b).multiplyScalar(.5);m.quaternion.setFromUnitVectors(UP,d.divideScalar(l));m.scale.set(w/2,l/2+w*.3,w/2)}
 function pose(dt){
@@ -497,7 +517,7 @@ function pose(dt){
   set(chest,0,-.34,.14,.45);set(back,0,-.4,.25,.6);set(belly,0,-.54,.22);set(hips,0,-.62,.36);
   headG.position.copy(e);headG.quaternion.copy(headQuat());headG.visible=!P.xr;
   limbs.forEach((L,i)=>{const s=i?1:-1,sh=at(.21*s,-.24,.08),h=hands[i].p,r=Math.max(.42,h.distanceTo(sh)*.503),el=bend(sh,h,r,r,dir(s,-.15,.5));
-    L.ball.position.copy(sh);L.elbow.position.copy(el);bone(L.up,sh,el,.17);bone(L.low,el,h,.145);L.hand.position.copy(h);L.hand.quaternion.copy(P.rot[i]);
+    L.ball.position.copy(sh);L.elbow.position.copy(el);bone(L.up,sh,el,.17);bone(L.low,el,h,.145);turnHand(L,i,s,h,el,dt);
     const top=at(.12*s,-.67,.36),gap=distV(top);if(!ready)L.fp.copy(top).y-=.35;
     if(gap<.45){const g=sweep(top,V(0,-.45,0),.03),rest=(g?g.p:top.clone().setY(top.y-.36)).add(dir(.04*s,0,-.05));
       if(L.t>=1&&limbs[1-i].t>=.5&&rest.distanceTo(L.fp)>.14){L.t=0;L.from.copy(L.fp)}
@@ -540,7 +560,7 @@ function tick(dt,frame){
   const n=Math.max(1,Math.ceil(dt/.02));for(let i=0;i<n;i++)step(dt/n);
   if(life){if(P.xr)for(const i of[0,1]){hands[i].punch=false;const v=P.local[i].clone().sub(swung[i]).applyQuaternion(rig.quaternion).divideScalar(Math.max(dt,.001));swung[i].copy(P.local[i]);if(!hands[i].on&&v.length()<20){const ham=i&&made?.held,at=ham?made.tip:hands[i].p,k=life.swing(i,at,ham?v.multiplyScalar(1.5):v,dt);if(k)buzz(i,k*2);else if(ham&&v.length()>3&&(blow-=dt)<0){const b=made.built.find(b=>b.p.clone().setY(b.p.y+.4).distanceTo(at)<.8);if(b&&made.held=='hammer'){blow=.4;made.hit(b);buzz(1,8)}else{const w=whatAt(at);if(w){blow=.4;gained(w,at.clone());buzz(1,8)}}}
       else if(made&&!ham&&(fist[i]-=dt)<0&&v.length()>4.5){const w=whatAt(hands[i].p);if(w){fist[i]=.5;gained(w,hands[i].p.clone());buzz(i,8)}}}}
-    life.update(dt,playing||P.xr);$('hurt').style.opacity=life.flash*.9+(life.hp<35?.3:0);if(hpShown!=(hpShown=Math.round(life.hp)))$('hp').querySelector('i').style.transform=`scaleX(${life.hp/100})`}
+    window.game.net?.update(dt);life.update(dt,playing||P.xr);$('hurt').style.opacity=life.flash*.9+(life.hp<35?.3:0);if(hpShown!=(hpShown=Math.round(life.hp)))$('hp').querySelector('i').style.transform=`scaleX(${life.hp/100})`}
   pose(dt);listen();
   holdStill(dt);harvest?.update(dt);if(workT>0&&(workT-=dt)<=0)$('work').classList.remove('on');
   if(made){const t=punchT;made.update(dt,t<0?1.15:t<.07?lerp(1.15,-.35,t/.07):t<.15?lerp(-.35,1.75,smoothstep(t,.07,.15)):t<.2?1.75:lerp(1.75,1.15,(t-.2)/.14),P.xr);if(made.placing&&playing)placeText();vrLabel();const near=made.atTable;if($('craft').hidden==near){$('craft').hidden=!near;if(!near&&panel=='craft')openBuild(false)}}
@@ -553,9 +573,10 @@ R3.setAnimationLoop((t,frame)=>{const dt=Math.min((t-prev)/1000,.05);prev=t;if(!
 /* ---------- buttons ---------- */
 const touch=matchMedia('(pointer:coarse)').matches,note=$('note');
 note.textContent='';
-function start(){playing=true;orbit=0;startSound();$('menu').hidden=true;R3.domElement.focus();$('pad').hidden=!touch;
+const mates=()=>{const n=window.game?.net;$('mates').hidden=!playing||!n?.on};
+function start(){playing=true;mates();orbit=0;startSound();$('menu').hidden=true;R3.domElement.focus();$('pad').hidden=!touch;
   $('top').hidden=false;showBag()}
-function menu(){playing=false;for(const k in keys)keys[k]=false;$('menu').hidden=false;$('pad').hidden=$('top').hidden=$('bag').hidden=true;openBuild(false);choose(null)}
+function menu(){playing=false;mates();for(const k in keys)keys[k]=false;$('menu').hidden=false;$('pad').hidden=$('top').hidden=$('bag').hidden=true;openBuild(false);choose(null)}
 $('play').onclick=start;
 const ready2play=()=>{$('play').disabled=$('vr').disabled=false;$('play').textContent='Play'};$('play').disabled=$('vr').disabled=true;$('play').textContent='Growing the world…';
 function press(c,on){if(life?.out&&on)return;if(on&&c=='KeyF'&&!keys.KeyF)punch();if(on&&c=='Space'&&jumpT<0&&!keys.Space&&playing)jumpT=0;keys[c]=on;if(c=='ArrowUp'&&!on)keys.KeyW=false}
@@ -571,23 +592,23 @@ document.body.classList.toggle('touch',touch);
 let panel='';
 const costText=r=>Object.entries(r.cost).map(([k,v])=>v+' '+k).join(', ');
 function fillPanel(){const m=$('menu2');m.replaceChildren();const craft=panel=='craft';m.setAttribute('aria-label',craft?'Things to craft':'Things to build');
-  const list=craft?Object.entries(made.RECIPE).map(([k,r])=>[k,r.name,r.text,costText(r),made.lacks(k)]):[['table','Crafting table','A log workbench. Stand by it to craft.'],['campfire','Campfire','Heals you while you stay close, and keeps raptors away.'],['hammer',made.held=='hammer'?'Put the hammer away':'Build hammer','Breaks rocks twice as fast. Three blows take down something you built.']];
+  const list=craft?Object.entries(made.RECIPE).filter(([,r])=>!r.basic).map(([k,r])=>[k,r.name,r.text,costText(r),made.lacks(k)]):Object.entries(made.RECIPE).filter(([,r])=>r.basic).map(([k,r])=>k=='hammer'&&made.own.has(k)?[k,made.held==k?'Put the hammer away':'Take out the hammer',r.text]:[k,r.name,r.text,costText(r),made.lacks(k)]);
   if(craft){const p=document.createElement('p');p.textContent='Trees give wood, rocks give stone and spiky aloes give fibre, but only once they break. Each one breaks once, then it is gone.';m.append(p)}
-  for(const[k,name,text,cost,no]of list){const b=document.createElement('button'),s=document.createElement('small');b.dataset.b=k;b.append(name);s.textContent=text;b.append(s);if(cost){const c=document.createElement('b');c.textContent=no||cost;if(no=='You have one')c.style.color='inherit';b.append(c)}b.disabled=!!no;b.onclick=()=>pick(k);m.append(b)}}
+  for(const[k,name,text,cost,no]of list){const b=document.createElement('button'),s=document.createElement('small');b.dataset.b=k;b.append(name);s.textContent=text;b.append(s);const r=made.RECIPE[k];if(r&&!r.tool){const h=made.count(k);if(h)s.textContent+=` You have ${h} of ${made.EACH}.`}if(cost){const c=document.createElement('b');c.textContent=no||cost;if(no=='You have one')c.style.color='inherit';b.append(c)}b.disabled=!!no;b.onclick=()=>pick(k);m.append(b)}}
 function openBuild(on,which='build'){on=on&&!!made;panel=on?which:'';$('menu2').hidden=!on;for(const k of['build','craft'])$(k).setAttribute('aria-expanded',panel==k);if(on){if(made.placing)choose(null);fillPanel()}}
 function choose(kind){made?.choose(kind);$('place').hidden=!made?.placing||P.xr;if(made?.placing)placeText()}
 function placeText(){const t=made.why||made.name;if($('pname').textContent!=t){$('pname').textContent=t;$('put').disabled=!!made.why}}
 function placeIt(){if(made?.place())$('place').hidden=true}
-function pick(k){const r=panel=='craft'&&made.RECIPE[k];if(r&&!r.place){made.craft(k);openBuild(true,'craft')}else{openBuild(false);if(k=='hammer')made.hold(made.held=='hammer'?null:'hammer');else choose(k)}R3.domElement.focus()}
+function pick(k){const r=made.RECIPE[k],at=panel;if(k=='hammer'&&made.own.has(k)){openBuild(false);made.hold(made.held==k?null:k)}else if(!r.place){made.craft(k);openBuild(true,at)}else{openBuild(false);choose(k)}R3.domElement.focus()}
 /* what you carry, at the top left: materials, then a button for each tool */
 function showBag(){if(!made)return;const b=$('bag'),any=Object.values(made.bag).some(v=>v)||made.own.size||made.salves;b.replaceChildren();b.hidden=!playing||!any;if(!any)return;
   const s=document.createElement('span');for(const[k,v]of Object.entries(made.bag)){const i=document.createElement('span');i.textContent=k[0].toUpperCase()+k.slice(1)+' '+v;s.append(i)}b.append(s);
   const add=(t,on,f)=>{const q=document.createElement('button');q.textContent=t;if(on!=null)q.setAttribute('aria-pressed',on);q.onclick=()=>{f();R3.domElement.focus()};b.append(q)};
   for(const t of made.own)add({hammer:'Hammer',axe:'Axe',torch:'Torch'}[t],made.held==t,()=>made.hold(made.held==t?null:t));if(made.salves)add('Salve '+made.salves,null,()=>made.useSalve());
-  if(panel=='craft')fillPanel()}
+  if(panel)fillPanel()}
 function nextTool(){if(!made)return;const l=[null,...made.own];made.hold(l[(l.indexOf(made.held)+1)%l.length])}
 /* a floating label for VR, where the page's own buttons cannot be seen */
-let vrTag=null,vrText='';function vrNext(){const l=[null,'table','campfire',...Object.keys(made.RECIPE).filter(k=>made.atTable&&!made.own.has(k))];vrPick=l[(l.indexOf(vrPick)+1)%l.length];choose(!vrPick||made.RECIPE[vrPick]&&!made.RECIPE[vrPick].place?null:vrPick)}
+let vrTag=null,vrText='';function vrNext(){const l=[null,...Object.keys(made.RECIPE).filter(k=>(made.atTable||made.RECIPE[k].basic)&&!made.own.has(k))];vrPick=l[(l.indexOf(vrPick)+1)%l.length];choose(!vrPick||made.RECIPE[vrPick]&&!made.RECIPE[vrPick].place?null:vrPick)}
 function vrLabel(){if(!P.xr){if(vrTag)vrTag.visible=false;vrPick=null;return}const r=vrPick&&made.RECIPE[vrPick],t=!vrPick?'':(r?r.name:made.name||'')+'|'+(made.placing?made.why:r?made.lacks(vrPick):'')+(r?'|'+costText(r):'');
   if(!vrTag){const k=document.createElement('canvas');k.width=512;k.height=192;vrTag=new THREE.Mesh(new THREE.PlaneGeometry(.8,.3),new THREE.MeshBasicMaterial({map:new THREE.CanvasTexture(k),transparent:true,depthTest:false,fog:false}));vrTag.material.map.colorSpace=THREE.SRGBColorSpace;vrTag.renderOrder=90;scene.add(vrTag)}
   vrTag.visible=!!t;if(t){vrTag.position.copy(headPos()).add(V(0,-.12,-1.3).applyQuaternion(yawQuat()));vrTag.quaternion.copy(yawQuat())}if(t&&t!=vrText){const m=vrTag.material.map,x=m.image.getContext('2d');x.clearRect(0,0,512,192);x.fillStyle='rgba(42,26,16,.85)';x.fillRect(0,0,512,192);x.textAlign='center';t.split('|').filter(Boolean).forEach((s,i)=>{x.fillStyle=i?'#ffc27a':'#fff4df';x.font=(i?'28px':'600 40px')+' Rubik,sans-serif';x.fillText(s,256,62+i*48,490)});m.needsUpdate=true}vrText=t}
@@ -620,6 +641,14 @@ window.game.life=life;
 harvest=await import('./harvest.js').then(m=>m.create({THREE,V,scene,look,height,dist,normalAt,trees,rocks,cones,leaves,props,grid,solid,unsolid,hands,shadows:()=>R3.shadowMap.needsUpdate=true,sound:noise1,touch,life:()=>life})).catch(e=>(console.warn('Harvesting could not load: '+(e.stack||e)),null));window.game.harvest=harvest;
 made=await import('./build.js').then(m=>m.create({harvest,THREE,V,scene,look,life,height,dist,headPos,headQuat,hand:()=>({p:hands[1].p,q:P.rot[1]}),solid,unsolid,shadows:()=>R3.shadowMap.needsUpdate=true,sound:noise1,puff:(p,n)=>life?.puff(p,n),changed:()=>showBag(),touch,CRATER,WATER,VOLCANO,LAKES})).catch(e=>(console.warn('Building could not load: '+(e.stack||e)),null));
 window.game.made=made;$('build').hidden=!made;
+/* ---------- playing together: net.js ---------- */
+const net=life&&await import('./net.js').then(m=>m.create({THREE,V,scene,life,harvest,made,P,hands,limbs,headPos,headQuat,yaw:()=>{const f=V(0,0,-1).applyQuaternion(bodyQ);return Math.atan2(-f.x,-f.z)},active:()=>playing||P.xr,
+  arrive(i){if(P.xr)return;spawn({x:Math.sin(i*1.7)*2.4,z:Math.cos(i*1.7)*2.4});resetHands(headPos(),targets())},
+  changed({text,bad,code,on,count}){const busy=!!text&&!bad&&!on;$('mp').hidden=on;$('room').hidden=!on;for(const e of document.querySelectorAll('#mp button,#code'))e.disabled=busy;$('mpnote').textContent=text;$('mpnote').classList.toggle('bad',bad);
+    $('rcode').textContent=code;$('rcount').textContent=count<2?'Waiting for friends':count+' players';$('mates').hidden=!on||!playing;$('mates').textContent=`Room ${code}, ${count<2?'just you':count+' players'}`}})).catch(e=>(console.warn('Playing together could not load: '+(e.stack||e)),null));
+window.game.net=net;if(net){$('mp').hidden=false;$('host').onclick=()=>net.start();$('join').onsubmit=e=>{e.preventDefault();net.join($('code').value)};$('leave').onclick=()=>net.quit();
+  $('copy').onclick=async()=>{const u=location.origin+location.pathname+'?room='+net.code;try{await navigator.clipboard.writeText(u);$('mpnote').textContent='Copied. Send it to your friends.'}catch{$('mpnote').textContent=u}};
+  const r=new URLSearchParams(location.search).get('room');if(r){$('code').value=r.slice(0,5);net.join(r)}}
 /* the detailed scenery lives in graphics.js. If it cannot load, the plain look above stays */
 import('./graphics.js').then(g=>g.upgrade({life,gore,THREE,V,look,scene,R3,cam,eye,P,sun,water,cones,rocks,leaves,trees,props,limbs,headG,blob,headPos,oldBody:[chest,back,belly,hips],height,noise,noise3,bump,dist,sweep,CRATER,WATER,FALL,VOLCANO,LAKES,STONES,EDGE,lava,groundTile,groundAt,touch,rnd:R}))
   .then(()=>{harvest?.sync();window.game.detailed=true;R3.shadowMap.needsUpdate=true;ready2play()}).catch(e=>console.warn((ready2play(),'Detailed scenery could not load: '+(e.stack||e))));

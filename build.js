@@ -66,10 +66,14 @@ export function create(c){
     wall:{name:'Log wall',level:1,make:wall,r:.95,steep:.9,row:2,solid:[-.8,-.4,0,.4,.8].map(x=>[[x,-.4,0],[x,1.95,0],.2])},
     fence:{name:'Spiked fence',level:1,make:fence,r:.95,steep:.8,row:2,solid:[.12,.42,.7].map(y=>[[-.95,y,0],[.95,y,0],.16])},
     mat:{name:'Sleeping mat',make:mat,r:.85,steep:.45,solid:[-.3,0,.3].map(x=>[[x,.03,-.8],[x,.03,.8],.07])}};
+  const EACH=3;   // the most of any one thing you can have at a time
   const RECIPE={
+    table:{name:'Crafting table',cost:{wood:4},text:'A log workbench. Stand by it to craft.',place:1,basic:1},
+    campfire:{name:'Campfire',cost:{wood:3},text:'Heals you while you stay close, and keeps raptors away.',place:1,basic:1},
+    hammer:{name:'Build hammer',cost:{wood:2},text:'Breaks rocks twice as fast. Three blows take down something you built.',tool:1,basic:1},
     axe:{name:'Stone axe',cost:{wood:3,stone:2,fibre:1},text:'Fells trees more than twice as fast and hits hardest.',tool:1},
     torch:{name:'Torch',cost:{wood:2,fibre:2},text:'Lights your way. Raptors keep their distance.',tool:1},
-    salve:{name:'Healing salve',cost:{fibre:3},text:'Restores half your health whenever you use it.'},
+    salve:{name:'Healing salve',cost:{wood:1,fibre:3},text:'Restores half your health whenever you use it.'},
     wall:{name:'Log wall',cost:{wood:4},text:'Tall and solid. Walls line up side by side.',place:1},
     fence:{name:'Spiked fence',cost:{wood:3,fibre:1},text:'Hurts anything that charges into it.',place:1},
     mat:{name:'Sleeping mat',cost:{fibre:4,wood:2},text:'Wake up here after a knockout.',place:1}};
@@ -79,10 +83,11 @@ export function create(c){
   try{const o=JSON.parse(localStorage.getItem(BAG)||'{}'),n=v=>Number.isFinite(v)?clamp(Math.floor(v),0,999):0;for(const k in bag)bag[k]=n(o[k]);salves=n(o.salves);for(const t of['hammer','axe','torch'])if(Array.isArray(o.own)&&o.own.includes(t))own.add(t)}catch{}
   const keep=()=>{try{localStorage.setItem(BAG,JSON.stringify({...bag,salves,own:[...own]}))}catch{}c.changed()};
   const tables=()=>{const me=headPos();return built.some(b=>b.kind=='table'&&Math.hypot(b.x-me.x,b.z-me.z)<3.2&&Math.abs(me.y-1-b.p.y)<2.5)};
+  const count=id=>id=='salve'?salves:built.filter(b=>b.kind==id&&!b.from).length;
   /* why something cannot be made, or an empty string */
-  function lacks(id){const r=RECIPE[id];if(own.has(id))return'You have one';const m=Object.entries(r.cost).filter(([k,v])=>bag[k]<v).map(([k,v])=>`${v-bag[k]} more ${k}`);return m.length?'Needs '+m.join(', '):''}
+  function lacks(id){const r=RECIPE[id];if(own.has(id))return'You have one';if(count(id)>=EACH)return`You have ${EACH}, the most you can have`;const m=Object.entries(r.cost).filter(([k,v])=>bag[k]<v).map(([k,v])=>`${v-bag[k]} more ${k}`);return m.length?'Needs '+m.join(', '):''}
   const pay=(id,s=1)=>{for(const[k,v]of Object.entries(RECIPE[id].cost))bag[k]=Math.min(999,bag[k]-v*s)};
-  function craft(id){const r=RECIPE[id];if(!r||!tables()||lacks(id))return false;if(r.place){choose(id);return true}pay(id);sound('chest',null,1.3);if(r.tool){own.add(id);hold(id)}else salves++;keep();return true}
+  function craft(id){const r=RECIPE[id];if(!r||!r.basic&&!tables()||lacks(id))return false;if(r.place){choose(id);return true}pay(id);sound('chest',null,1.3);if(r.tool){own.add(id);hold(id)}else salves++;keep();return true}
   function useSalve(){if(!salves||!life||life.out||life.hp>=100)return false;salves--;life.heal(50);sound('crackle',null,1.2);puff(headPos().setY(headPos().y-.4),8);keep();return true}
   /* one blow on a tree, rock, aloe or log. It pays only when it breaks */
   function gather({kind,s},p,dir){const what={trunk:'wood',branch:'wood',log:'wood',aloe:'fibre',rock:'stone'}[kind];if(!what||!c.harvest)return null;
@@ -98,18 +103,18 @@ export function create(c){
     if(KIND[kind].level){let m=h;if(kind=='table')for(const[a,b]of LEG){const p=V(a,0,b).applyQuaternion(g.quaternion);m=Math.max(m,height(x+p.x,z+p.z))}g.position.y=m}   // level, with the legs reaching down
     else g.quaternion.premultiply(Q.setFromUnitVectors(UP,V(height(x-.4,z)-height(x+.4,z),.8,height(x,z-.4)-height(x,z+.4)).normalize()));g.updateMatrixWorld(true)}
   function check(kind,x,z){if(RECIPE[kind]&&lacks(kind))return lacks(kind);const K=KIND[kind],h=height(x,z),me=headPos();
-    if(built.length>=MOST)return'You have built all you can. Take something down first';
+    if(built.length>=MOST*8)return'There is no room for more';
     if(me.y-h>2.6||h-me.y>1.2)return'Get closer to the ground';
     if(Math.hypot(x-VOLCANO.x,z-VOLCANO.z)<30||h<WATER+.15&&Math.hypot(x-CRATER.x,z-CRATER.z)<20||LAKES.some(l=>h<l.y+.08&&Math.hypot(x-l.x,z-l.z)<l.r*1.4))return'Not in the water';
     if(Math.max(Math.abs(height(x+K.r,z)-height(x-K.r,z)),Math.abs(height(x,z+K.r)-height(x,z-K.r)))/(2*K.r)>K.steep)return'The ground is too steep here';
     if(built.some(b=>Math.hypot(b.x-x,b.z-z)<K.r+KIND[b.kind].r))return'Too close to something you built';
     for(let i=0;i<8;i++){const a=i/8*6.283;if(K.row&&built.some(b=>KIND[b.kind].row&&Math.hypot(b.x-x-Math.cos(a)*K.r,b.z-z-Math.sin(a)*K.r)<1.3))continue;for(const y of[.35,.8])if(dist(x+Math.cos(a)*K.r*.7,h+y,z+Math.sin(a)*K.r*.7)<.14)return'Something is in the way'}
     if(life?.list.some(n=>n.mode!='dead'&&Math.hypot(n.p.x-x,n.p.z-z)<K.r+.35))return'Someone is standing there';return''}
-  function add(kind,x,z,yaw){const g=new THREE.Group();KIND[kind].make(g);pose(g,kind,x,z,yaw);scene.add(g);
-    const b={kind,x,z,yaw,g,p:g.position,left:3,shake:0,solids:KIND[kind].solid.map(([a,e,r])=>solid(V(...a).applyMatrix4(g.matrixWorld),V(...e).applyMatrix4(g.matrixWorld),r))};
-    built.push(b);if(kind=='campfire')fires.push(b.p);if(kind=='fence'&&life)life.spikes.push(b);if(kind=='mat')bed=b;shadows();return b}
+  let nid=0;function add(kind,x,z,yaw,from=null,id=++nid){const g=new THREE.Group();KIND[kind].make(g);pose(g,kind,x,z,yaw);scene.add(g);
+    const b={kind,x,z,yaw,from,id,g,p:g.position,left:3,shake:0,solids:KIND[kind].solid.map(([a,e,r])=>solid(V(...a).applyMatrix4(g.matrixWorld),V(...e).applyMatrix4(g.matrixWorld),r))};
+    built.push(b);if(kind=='campfire')fires.push(b.p);if(kind=='fence'&&life)life.spikes.push(b);if(kind=='mat'&&!from)bed=b;shadows();return b}
   let bed=null;
-  const save=()=>{try{localStorage.setItem(SAVE,JSON.stringify(built.map(b=>[b.kind,...[b.x,b.z,b.yaw].map(v=>+v.toFixed(2))])))}catch{}};
+  const save=()=>{try{localStorage.setItem(SAVE,JSON.stringify(built.filter(b=>!b.from).map(b=>[b.kind,...[b.x,b.z,b.yaw].map(v=>+v.toFixed(2))])))}catch{}};
   try{for(const[k,x,z,y]of JSON.parse(localStorage.getItem(SAVE)||'[]').slice(0,MOST))if(KIND[k]&&[x,z,y].every(Number.isFinite)&&Math.hypot(x,z)<440)add(k,x,z,y)}catch{}
   let pin=null,spin=0;
   function choose(kind){pin=null;spin=0;if(ghost)scene.remove(ghost);ghost=placing=null;if(!KIND[kind])return;placing=kind;ghost=new THREE.Group();KIND[kind].make(ghost,true);ghost.traverse(o=>{o.castShadow=o.receiveShadow=false;o.renderOrder=5});scene.add(ghost);aim()}
@@ -121,11 +126,11 @@ export function create(c){
   /* the mouse or a finger moves the piece over the ground, up to nine metres away */
   function drag(from,dir){const me=headPos(),p=from.clone();let hit=false;for(let i=0;i<400&&!hit;i++){p.addScaledVector(dir,.12);hit=p.y<height(p.x,p.z)}
     const dx=p.x-me.x,dz=p.z-me.z,l=Math.hypot(dx,dz)||1,k=Math.min(1,9/l),f=V(0,0,-1).applyQuaternion(headQuat());pin={x:me.x+dx*k,z:me.z+dz*k,yaw:pin?pin.yaw:Math.atan2(-f.x,-f.z)};aim()}
-  function place(){if(!placing)return false;aim();if(why)return false;const k=placing,b=add(k,ghost.position.x,ghost.position.z,turn);choose(null);if(RECIPE[k])pay(k);keep();save();puff(b.p.clone().setY(b.p.y+.2),14);sound('thump',b.p,1);if(k=='campfire')sound('whoosh',b.p,.6);return true}
-  function remove(b){scene.remove(b.g);b.g.traverse(o=>{if(o.isInstancedMesh)o.dispose()});b.solids.forEach(unsolid);built.splice(built.indexOf(b),1);const i=fires.indexOf(b.p);if(i>=0)fires.splice(i,1);const j=life?life.spikes.indexOf(b):-1;if(j>=0)life.spikes.splice(j,1);if(bed==b)bed=built.filter(o=>o.kind=='mat').pop()||null;if(RECIPE[b.kind])pay(b.kind,-1);shadows();save();keep()}
+  function place(){if(!placing)return false;aim();if(why)return false;const k=placing,b=add(k,ghost.position.x,ghost.position.z,turn);choose(null);if(RECIPE[k])pay(k);keep();save();puff(b.p.clone().setY(b.p.y+.2),14);sound('thump',b.p,1);if(k=='campfire')sound('whoosh',b.p,.6);api.net?.placed(b);return true}
+  function remove(b){scene.remove(b.g);b.g.traverse(o=>{if(o.isInstancedMesh)o.dispose()});b.solids.forEach(unsolid);built.splice(built.indexOf(b),1);const i=fires.indexOf(b.p);if(i>=0)fires.splice(i,1);const j=life?life.spikes.indexOf(b):-1;if(j>=0)life.spikes.splice(j,1);if(bed==b)bed=built.filter(o=>o.kind=='mat'&&!o.from).pop()||null;shadows();if(b.from)return;if(RECIPE[b.kind])pay(b.kind,-1);save();keep();api.net?.removed(b)}
   /* what the hammer would hit: the nearest built thing in front of the player */
   function facing(yaw){const me=headPos();let best=null,s=2.3;for(const b of built){const dx=b.x-me.x,dz=b.z-me.z,far=Math.hypot(dx,dz),a=Math.atan2(-dx,-dz)-yaw;if(far<s&&Math.abs(me.y-1-b.p.y)<1.6&&(far<.9||Math.cos(a)>.55)){s=far;best=b}}return best}
-  function hit(b){if(!b||!built.includes(b))return false;b.left--;b.shake=1;puff(b.p.clone().setY(b.p.y+.5),9);sound('smack',b.p,.7);if(b.left<=0){sound('thump',b.p,1);puff(b.p.clone().setY(b.p.y+.3),16);remove(b)}return true}
+  function hit(b){if(!b||!built.includes(b))return false;b.left--;b.shake=1;puff(b.p.clone().setY(b.p.y+.5),9);sound('smack',b.p,.7);if(b.from){b.left=Math.max(b.left,1);api.net?.hitPiece(b);return true}if(b.left<=0){sound('thump',b.p,1);puff(b.p.clone().setY(b.p.y+.3),16);remove(b)}return true}
 
   /* ---------- the hammer: a stone head bound to a branch. Its handle runs up from the grip ---------- */
   const hammer=new THREE.Group();logs(hammer,[[[0,-.14,0],[0,.5,0],.021]]);{const h=new THREE.InstancedMesh(stoneG,look.stone,1);h.setMatrixAt(0,M.compose(V(0,.44,-.02),Q.identity(),V(.068,.075,.155)));h.setColorAt(0,new THREE.Color('#9a9084'));h.frustumCulled=false;h.receiveShadow=true;hammer.add(h);
@@ -136,7 +141,7 @@ export function create(c){
   const torch=new THREE.Group();logs(torch,[[[0,-.14,0],[0,.46,0],.022]]);for(let i=0;i<5;i++)torch.add(mesh(torus,i>2?char:cord,[0,.36+i*.03,0],[.036,.036,.09],[Math.PI/2+.1*(i%2?1:-1),0,0]));{const e=new THREE.Mesh(card,flame(.3,.42));e.position.y=.47;e.renderOrder=4;e.frustumCulled=false;torch.add(e)}
   for(const t of[axe,torch]){t.traverse(o=>o.castShadow=false);t.visible=false;scene.add(t)}
   const TOOL={hammer:{g:hammer,power:1.6},axe:{g:axe,power:1.9},torch:{g:torch,power:1.2}};
-  function hold(t){held=TOOL[t]?t:null;if(held&&!own.has(held)){own.add(held);keep()}for(const k in TOOL)TOOL[k].g.visible=k==held;c.changed();if(held){sound('chest',null,1.4);puff(hand().p.clone(),5)}}
+  function hold(t){held=TOOL[t]?t:null;for(const k in TOOL)TOOL[k].g.visible=k==held;c.changed();if(held){sound('chest',null,1.4);puff(hand().p.clone(),5)}}
 
   let crackle=0,burn=0,near=99;
   function update(dt,swing,xr){time.value+=dt;burn-=dt;const me=headPos();if(placing)aim();
@@ -148,5 +153,10 @@ export function create(c){
     if(life){life.fires=fires;if(near<4.5)life.heal(dt*9);
       const fire=sorted[lit?1:0];if(burn<0&&fire){const p=fire[1];if(Math.hypot(me.x-p.x,me.z-p.z)<.5&&me.y-p.y<1.5){burn=.8;life.harm(7,{p:p.clone().add(V(.01,0,0)),kind:'fire'})}}}
     crackle-=dt;if(near<16&&crackle<0){crackle=.05+Math.random()*.22;sound('crackle',sorted[lit?1:0][1],.7+Math.random()*.9)}}
-  return{drag,rotate(a){spin+=a},RECIPE,bag,own,built,craft,lacks,gather,useSalve,get salves(){return salves},get atTable(){return tables()},get bed(){return bed},get power(){return held?TOOL[held].power:1},choose,place,hold,hit,facing,update,remove,tip,get placing(){return placing},get name(){return KIND[placing]?.name},get why(){return why},get held(){return held},get nearFire(){return near},get ghost(){return ghost}}
+  const api={
+    /* other players' pieces: solid and working like yours, but theirs to keep */
+    mine:()=>built.filter(b=>!b.from).map(b=>[b.id,b.kind,...[b.x,b.z,b.yaw].map(v=>+v.toFixed(2))]),
+    theirs(from,[id,kind,x,z,yaw]){if(!Object.hasOwn(KIND,kind)||![id,x,z,yaw].every(Number.isFinite)||Math.hypot(x,z)>440||built.some(b=>b.from==from&&b.id==id)||built.filter(b=>b.from==from&&b.kind==kind).length>=MOST)return;add(kind,x,z,yaw,from,id)},
+    gone(from,id){for(const b of built.filter(b=>b.from==from&&(id==null||b.id==id)))remove(b)},hitMine(id){const b=built.find(b=>!b.from&&b.id==id);if(b)hit(b)},
+    prop(k){if(!TOOL[k])return null;const g=TOOL[k].g.clone();g.visible=true;return g},EACH,count,net:null,get toolQ(){return TOOL[held]?.g.quaternion},drag,rotate(a){spin+=a},RECIPE,bag,own,built,craft,lacks,gather,useSalve,get salves(){return salves},get atTable(){return tables()},get bed(){return bed},get power(){return held?TOOL[held].power:1},choose,place,hold,hit,facing,update,remove,tip,get placing(){return placing},get name(){return KIND[placing]?.name},get why(){return why},get held(){return held},get nearFire(){return near},get ghost(){return ghost}};return api
 }
